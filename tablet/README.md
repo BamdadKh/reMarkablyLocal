@@ -118,6 +118,12 @@ Restoring an original slot image: `firmware/root_{a,b}.img.gz` are byte-exact du
 
 ## 6. Replacing the cloud (next phase)
 
+**Back up first:** `wsl -- bash tablet/tools/backup-library.sh` copies the notebooks to
+`~/remarkable-backups/<date>/` and checks every file against the tablet. To see that a backup opens, point
+the desktop app at a copy of its `files/xochitl` folder with `RM_LIBRARY_DIR` (sync stays off).
+Restoring means stopping `xochitl`, moving the tablet's folder aside, unpacking `xochitl.tar` in its place
+and starting `xochitl` again. **Restoring has not been tried on a tablet.**
+
 See [docs/cloud-endpoints.md](docs/cloud-endpoints.md). Our server is in [../server/](../server/README.md);
 the tablet is not connected to it yet. The chosen route is the host seam: a small proxy on the tablet (Rust,
 not written yet) answers reMarkable's names and forwards to your server. In short:
