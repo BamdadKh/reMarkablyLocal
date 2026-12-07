@@ -4,6 +4,7 @@
 //! Responses pass through untouched, including the notification WebSocket.
 
 mod http;
+mod watch;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use tokio_rustls::{TlsAcceptor, TlsConnector};
 const USAGE: &str = "usage: rml-proxy --cert <chain.pem> --key <key.pem> --upstream <https://host[:port]>
   [--listen 127.0.0.1:443]
   [--upstream-ca <ca.pem>]   also trust this authority for the upstream (testing)
+  [--sync-on-save <folder>]  ask the tablet to sync whenever a page in this library is saved
 An http:// upstream is accepted only on this machine (for example through ssh -R).";
 
 trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -151,6 +153,9 @@ async fn run(args: Vec<String>) -> Result<(), String> {
     let acceptor = TlsAcceptor::from(Arc::new(config));
     let listener = TcpListener::bind(listen).await.map_err(|e| format!("{listen}: {e}"))?;
     eprintln!("listening on {listen}, forwarding to {}", upstream.authority);
+    if let Some(library) = option(&args, "--sync-on-save") {
+        watch::start(library.into());
+    }
 
     loop {
         let (tcp, _) = match listener.accept().await {

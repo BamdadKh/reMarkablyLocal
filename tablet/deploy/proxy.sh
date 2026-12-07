@@ -7,9 +7,10 @@
 #   bash tablet/deploy/proxy.sh revert
 #   bash tablet/deploy/proxy.sh certs                 # only make the certificates
 #
-# Without --persist everything but the copied program is gone after a reboot.
+# Without --persist everything but the copied program is gone after a reboot, and the tablet, finding
+# reMarkable's servers again, unpairs itself from yours.
 # --server http://127.0.0.1:8484 works with a reverse SSH tunnel to the computer running the server.
-# NOT YET TRIED ON A TABLET. Back up first (tablet/tools/backup-library.sh); read tablet/README.md.
+# Back up first (tablet/tools/backup-library.sh); read tablet/README.md.
 set -euo pipefail
 
 SSH=${RM_SSH:-ssh}
@@ -34,7 +35,8 @@ done
 # names the proxy answers, and names that go nowhere
 REDIRECT="internal.cloud.remarkable.com $region.tectonic.remarkable.com auth.remarkable.com my.remarkable.com ping.remarkable.com"
 BLOCK="device.cloud.remarkable.com device.memfault.com backtrace-proxy.cloud.remarkable.engineering
-retail.cloud.remarkable.com enterprise.cloud.remarkable.com get-updates.cloud.remarkable.engineering"
+retail.cloud.remarkable.com enterprise.cloud.remarkable.com get-updates.cloud.remarkable.engineering
+webapp-prod.cloud.remarkable.engineering"
 BLOCK=$(echo $BLOCK)
 
 make_certs() {
@@ -109,22 +111,32 @@ open_rootfs() {
     mount -o remount,rw /
     mkdir -p /tmp/rml-root && mount --bind / /tmp/rml-root
     LOWER=/tmp/rml-root
-    trap 'sync; umount /tmp/rml-root; mount -o remount,ro /' EXIT
+    trap 'sync; umount /tmp/rml-root; mount -o remount,ro /; start_interface' EXIT
   else
     LOWER=$ROOT/lower
   fi
 }
 
+# The interface must never run while the redirects are missing, not even for a moment: it would reach
+# reMarkable with your server's login, be refused, and unpair itself. It starts again however this ends.
+start_interface() { if on_tablet; then systemctl start xochitl; fi; }
+stop_interface() {
+  on_tablet || return 0
+  trap start_interface EXIT
+  systemctl stop xochitl
+}
+
 UNIT=rml-proxy.service
 if [ "$action" = apply ]; then
-  strip "$ROOT"
   if on_tablet; then
     # the proxy has to answer before anything is sent to it
     systemctl daemon-reload
     systemctl restart $UNIT
     sleep 2
-    systemctl is-active --quiet $UNIT || { journalctl -u $UNIT --no-pager | tail -n 5; echo "the proxy did not start; nothing was redirected"; exit 1; }
+    systemctl is-active --quiet $UNIT || { journalctl -u $UNIT --no-pager | tail -n 5; echo "the proxy did not start; nothing was changed"; exit 1; }
   fi
+  stop_interface
+  strip "$ROOT"
   trust "$ROOT"
   redirect "$ROOT" "$@"
   if [ "$persist" = 1 ]; then
@@ -135,6 +147,7 @@ if [ "$action" = apply ]; then
     ln -sf ../$UNIT "$LOWER/usr/lib/systemd/system/multi-user.target.wants/$UNIT"
   fi
 else
+  stop_interface
   strip "$ROOT"
   if [ "$persist" = 1 ]; then
     open_rootfs
@@ -146,8 +159,8 @@ else
   rm -rf "$ROOT$DIR"
   if on_tablet; then systemctl daemon-reload; fi
 fi
-# programs read the certificate store when they start
-if on_tablet; then systemctl restart xochitl; fi
+# started only now: programs read the certificate store when they start
+start_interface
 EOS
 
 case $command in
@@ -178,7 +191,7 @@ After=network.target
 Before=xochitl.service
 
 [Service]
-ExecStart=$DIR/rml-proxy --cert $DIR/server.crt --key $DIR/server.key --upstream $server
+ExecStart=$DIR/rml-proxy --cert $DIR/server.crt --key $DIR/server.key --upstream $server --sync-on-save /home/root/.local/share/remarkable/xochitl
 Restart=always
 RestartSec=5
 
@@ -198,7 +211,7 @@ UNIT
     remote 'systemctl is-active rml-proxy 2>/dev/null; sed -n "/^# rml-proxy begin/,/^# rml-proxy end/p" "$ROOT/etc/hosts"; journalctl -u rml-proxy --no-pager 2>/dev/null | tail -n 8; true'
     ;;
   *)
-    sed -n '2,12p' "$0"
+    sed -n '2,13p' "$0"
     exit 2
     ;;
 esac

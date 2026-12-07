@@ -1,0 +1,16 @@
+--- a/qml/device/view/documentview/DocumentView.qml
++++ b/qml/device/view/documentview/DocumentView.qml
+@@ -160,4 +160,13 @@
+     }
+ 
++    // reMarkablyLocal: write queued ink to disk every two seconds (the tablet would wait much longer), so
++    // that it can be sent while the notebook stays open.
++    Timer {
++        interval: 2000
++        repeat: true
++        running: root.visible && !root.inSuspend && !!root.document && !!root.sceneController
++        onTriggered: root.sceneController.requestDeferredCompleted()
++    }
++
+     onBackgroundFilterVisibleChanged: {
+         if (root.backgroundFilterVisible) {
