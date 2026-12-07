@@ -24,15 +24,19 @@ code in `src/backend/` and register it in `src/main.cpp`.
 Works:
 - login and two-way sync with the reMarkable cloud (or a server you point it at),
 - library: folders, favourites, tags, trash, PDF/EPUB import, password-protected PDFs,
-- notebooks, PDFs and EPUBs: viewing, selection editing, typed text, images, layers, links,
+- notebooks, PDFs and EPUBs: viewing, selection editing, typed text (input methods included), images, layers, links,
+- moving and copying pages between documents; PDF pages keep their background,
 - search inside a document (typed, PDF and EPUB text, not handwriting),
 - export to PDF, PNG, SVG and bundle,
 - screen share: watch the tablet's screen live (uses the WebRTC library, `datachannel.dll`, from your installed
-  official app; set `RM_DATACHANNEL_DLL` if it is elsewhere).
+  official app; set `RM_DATACHANNEL_DLL` if it is elsewhere),
+- device recovery: runs the official app's `rm_recover.exe`, which re-flashes the tablet. **Never tried on a
+  tablet.** "Factory reset" erases what is on the device.
+
+Copying PDF pages between documents uses `pdfium.dll` from the official app (`RM_PDFIUM_DLL` overrides).
 
 Not working:
 - handwriting conversion (the service rejects our requests),
-- device recovery (deliberately left out),
 - there is no pen drawing, as in the official desktop app.
 
 ## Testing
@@ -45,5 +49,6 @@ Not working:
 | `RM_SCREENSHOT=<file.png>`, `RM_SCREENSHOT_MS` | Save the window and quit |
 | `RM_RENDER_PAGES="<docId>:<page>:<out.png>:<width>"` | Render pages to images |
 | `RM_TEST_JS="<js>;;<js>"` | Run steps inside the interface |
+| `RM_RECOVER_EXE=<file>` | Stand-in for the recovery tool; use it for any test of that screen |
 
 Test against a **copy** of a library, never the original.
