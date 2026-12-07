@@ -22,6 +22,16 @@ FocusScope {
     readonly property string current: VersionHistory.versions.length ? VersionHistory.versions[0].generation : ""
     readonly property bool earlier: VersionHistory.selected.length > 0 && VersionHistory.selected !== current
     property bool restoring: false
+    // only a wait worth noticing dims the page: most versions are there at once
+    property bool slow: false
+    readonly property bool waiting: VersionHistory.previewBusy || VersionHistory.busy
+    onWaitingChanged: if (!waiting) slow = false
+
+    Timer {
+        interval: 400
+        running: root.visible && root.waiting
+        onTriggered: root.slow = true
+    }
 
     signal closed
 
@@ -130,7 +140,7 @@ FocusScope {
             fillMode: Image.PreserveAspectFit
             mipmap: true
             cache: false
-            opacity: VersionHistory.previewBusy ? 0.4 : 1
+            opacity: root.slow && VersionHistory.previewBusy ? 0.4 : 1
         }
 
         Rectangle { // the edge of the paper
@@ -143,7 +153,7 @@ FocusScope {
         }
 
         LoadingIndicator {
-            running: root.visible && (VersionHistory.previewBusy || VersionHistory.busy)
+            running: root.visible && root.slow
             anchors.centerIn: parent
             size: Values.scale * 180
         }

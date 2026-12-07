@@ -14,6 +14,10 @@
 class QJsonArray;
 class QNetworkReply;
 
+namespace render {
+struct PageSource;
+}
+
 namespace backend {
 
 class HistoryClient : public QObject
@@ -67,6 +71,8 @@ private:
     void fetch(const QString &hash, std::function<void(const QString &path)> done);
     void openVersion(const QJsonArray &files);
     void drawPage();
+    void showOpenPage();
+    bool paint(const render::PageSource &source);
     void previewFailed(const QString &message);
 
     QTemporaryDir m_cache; // removed when the app closes
@@ -79,6 +85,7 @@ private:
     QUrl m_preview;
     bool m_previewBusy = false;
     int m_previewRequest = 0;
+    int m_picture = 0;
 
     QString m_document;
     QVariantList m_versions;

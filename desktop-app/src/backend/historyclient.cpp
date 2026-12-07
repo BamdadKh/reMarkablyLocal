@@ -80,6 +80,7 @@ void HistoryClient::load(const QString &documentId, int page)
     m_busy = true;
     const int id = ++m_request;
     Q_EMIT changed();
+    showOpenPage();
 
     QNetworkReply *reply = Session::instance()->network()->get(
         request(QStringLiteral("/history/v1/documents/") + documentId));
@@ -98,6 +99,31 @@ void HistoryClient::load(const QString &documentId, int page)
     });
 }
 
+// The page as it is on this computer, so that the paper stays in sight while the server is asked.
+void HistoryClient::showOpenPage()
+{
+    const EntryData *entry = LibraryStore::instance()->entry(m_document);
+    if (!entry)
+        return;
+    m_pageIds = entry->pageIds;
+    paint(render::resolvePage(m_document, m_page));
+}
+
+bool HistoryClient::paint(const render::PageSource &source)
+{
+    if (!source.valid || source.paperSize.isEmpty())
+        return false;
+    const int width = 1404;
+    const QImage image = render::renderPage(source, QSize(width, qRound(width * source.paperSize.height() / source.paperSize.width())));
+    // a new name each time, or the view would keep the picture it already has
+    const QString out = m_cache.filePath(QStringLiteral("page-%1.png").arg(++m_picture));
+    if (image.isNull() || !image.save(out))
+        return false;
+    m_preview = QUrl::fromLocalFile(out);
+    Q_EMIT previewChanged();
+    return true;
+}
+
 void HistoryClient::previewFailed(const QString &message)
 {
     m_previewBusy = false;
@@ -110,6 +136,12 @@ void HistoryClient::fetch(const QString &hash, std::function<void(const QString 
 {
     const QString path = m_cache.filePath(hash);
     if (QFile::exists(path))
+        return done(path);
+    // most files of most versions are the ones already on this computer: no need to download those
+    QFile own(LibraryStore::instance()->filePath(m_document, m_files.key(hash)));
+    QCryptographicHash sum(QCryptographicHash::Sha256);
+    if (own.open(QIODevice::ReadOnly) && sum.addData(&own) && sum.result().toHex() == hash.toLatin1()
+        && own.copy(path))
         return done(path);
     const int id = m_previewRequest;
     QNetworkReply *reply = Session::instance()->network()->get(request(QStringLiteral("/sync/v3/files/") + hash));
@@ -180,7 +212,7 @@ void HistoryClient::openVersion(const QJsonArray &files)
 
 void HistoryClient::showPage(int page)
 {
-    if (page < 0 || page >= m_pageIds.size() || page == m_page)
+    if (m_selected.isEmpty() || page < 0 || page >= m_pageIds.size() || page == m_page)
         return;
     m_page = page;
     m_previewBusy = true;
@@ -210,16 +242,9 @@ void HistoryClient::drawPage()
         const QString hash = m_files.value(suffix);
         return m_cache.filePath(hash.isEmpty() ? QStringLiteral("missing") : hash);
     }, m_page);
-    if (!source.valid || source.paperSize.isEmpty())
-        return previewFailed(tr("This version cannot be shown."));
-    const int width = 1404;
-    const QImage image = render::renderPage(source, QSize(width, qRound(width * source.paperSize.height() / source.paperSize.width())));
-    const QString out = m_cache.filePath(QStringLiteral("page-%1.png").arg(m_previewRequest));
-    if (image.isNull() || !image.save(out))
-        return previewFailed(tr("This version cannot be shown."));
-    m_preview = QUrl::fromLocalFile(out);
     m_previewBusy = false;
-    Q_EMIT previewChanged();
+    if (!paint(source))
+        return previewFailed(tr("This version cannot be shown."));
 }
 
 void HistoryClient::restore(const QString &generation, bool copy)

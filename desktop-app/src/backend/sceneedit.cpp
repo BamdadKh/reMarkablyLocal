@@ -202,7 +202,7 @@ void SceneController::reloadSceneFromBytes()
     setProp("itemsBoundingRect", m_scene.contentBounds());
     setProp("hasAnnotations", m_scene.hasContent());
     updateTextState();
-    Q_EMIT updated();
+    // not updated(): the view takes that to mean another page was loaded and scrolls back to the top
     Q_EMIT repaintNeeded();
 }
 
