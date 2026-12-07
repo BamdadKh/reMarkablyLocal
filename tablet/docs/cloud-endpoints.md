@@ -1,0 +1,73 @@
+# Cloud surface of the tablet (reMarkable "Tatsu", OS 3.29.1.0)
+
+Everything on the tablet that talks to reMarkable's servers, and what a self-hosted
+replacement has to cover. Desktop-app findings: [../../desktop-app/docs/cloud-endpoints.md](../../desktop-app/docs/cloud-endpoints.md).
+
+Raw data: `tablet/analysis/cloud-hosts-by-file.txt` (hosts per binary/file),
+`tablet/analysis/api-paths.txt` (API paths per binary). Regenerate with
+`tablet/tools/survey.sh` and `tablet/tools/endpoints.sh`.
+
+## Components
+
+| Component | Kind | Talks to | Role | Self-hosting action |
+|---|---|---|---|---|
+| `xochitl` | Qt6 C++ UI | `internal.cloud`, `<region>.tectonic`, `my.`, `retail.cloud`, `ping.`, `errors.cloud` | UI; integrations, search, share, screenshare, handwriting conversion, analytics, retail | Discovery + host redirect; disable analytics/retail in QML |
+| `rm-sync` | Qt6 C++ daemon, D-Bus `no.remarkable.sync` | `/sync/v3`, `/sync/v4/root`, `/gentree/v1`, `/sync/reports/v1`, `/discovery/v1/endpoints` | Document sync engine | **Replace** (see below) or point at a server that speaks `/sync/v3` + `/gentree/v1` |
+| `user-authenticator-cli` | Rust | `auth.remarkable.com` (`/token/oauth/device/code`, `/tectonic`, `/subscription`, `/mdm`) | Pairing (OAuth device-code flow) and token refresh; stores `~/.local/share/remarkable/user-auth/<uuid>/credentials.json` | Point at self-hosted auth, or have the replacement sync bypass it |
+| `mdm-agent` | Rust | `enterprise.cloud`, `/mdm/v1/instruction` | Enterprise device management | Disable (`systemctl mask mdm-agent`) |
+| `crashuploader` | C++ | `backtrace-proxy.cloud.remarkable.engineering` | Crash dumps | Disable |
+| `memfaultd` (+ `memfault-*`, `*-metrics` units) | Rust/shell | `device.cloud.remarkable.com` (Memfault) | Telemetry, logs, coredumps; **also feeds OTA config to swupdate** | Disable |
+| `swupdate` (suricatta) + `fakeupdateengine_service` | C | via memfaultd config | Over-the-air updates. An OTA replaces the rootfs slot and wipes our changes | Disable to pin the version (`systemctl mask swupdate swupdate.socket`) |
+| `remarkable-counter-metrics`, `slumber-metrics`, `nm-metrics`, `battery-status-metrics` | C++/shell | memfault | Metrics | Disable |
+| `/usr/share/remarkable/webui` | JS | none (local USB web UI at 10.11.99.1) | USB file transfer | Keep |
+
+## Hosts
+
+| Host | Used by | Purpose |
+|---|---|---|
+| `internal.cloud.remarkable.com` (also `dev.`, `qa.`, `stage.`) | xochitl, rm-sync | Main API: sync, discovery, tokens |
+| `<region>.tectonic.remarkable.com` (`eu.`, …) | xochitl, rm-sync, mdm-agent | Regional storage cluster ("tectonic"); the region comes from the user token |
+| `auth.remarkable.com` (+ `auth-dev`, `auth-stage`) | user-authenticator-cli, rm-sync, xochitl | OAuth device code, token claims (`/tectonic`, `/subscription`, `/mdm`) |
+| `my.remarkable.com` (`development.`, `qa.`, `staging.`) | xochitl, rm-sync | Pairing page, account links |
+| `ping.remarkable.com` | xochitl | Connectivity check |
+| `retail.cloud.remarkable.com` | xochitl | Store/demo-mode content |
+| `errors.cloud.remarkable.com` | all | Error-type URIs in responses (identifiers, not called) |
+| `enterprise.cloud.remarkable.com` | mdm-agent | MDM |
+| `backtrace-proxy.cloud.remarkable.engineering` | crashuploader | Crashes |
+| `device.cloud.remarkable.com`, `device.memfault.com` | memfaultd | Telemetry + OTA |
+
+## API paths (tablet)
+
+**rm-sync** (the core of "cloud storage"):
+- `GET /discovery/v1/endpoints`: service discovery (returns hosts for the other services)
+- `POST /token/json/2/device/new`, `POST /token/json/2/user/new`, `POST /token/json/3/device/delete`
+- `GET /sync/v4/root`, `GET/PUT /sync/v3/root`: root hash + generation (optimistic concurrency)
+- `GET/PUT /sync/v3/files/<sha256>`: content-addressed blobs (`.docSchema` index files and document files)
+- `POST /sync/v3/check-files` (CheckMissingFilesJob), `GET /sync/v3/missing` (DownloadMissingHashesJob)
+- `/gentree/v1/…`: newer "generation tree" protocol: GetEntries, GetFiles, GetFile, PutFile, DeleteEntry, EntrySession
+- `POST /sync/reports/v1`: sync telemetry
+
+**xochitl** (beyond sync): `/notifications/ws/json/1` (websocket push of "sync complete"),
+`/screenshare/v1`, `/convert/v1/handwriting` (MyScript HWR), `/search/v1`, `/share/v1/email`, `/share/v1/link`,
+`/integrations/v2/{instances,storage,messaging}`, `/v2/calendars/{id}/events`, `/analytics/v2/events`, `/analytics/session`.
+
+**user-authenticator-cli**: `/token/oauth/device/code` (RFC 8628 device-code grant), JWT claims under `https://auth.remarkable.com/{tectonic,subscription,mdm,created_at}`.
+Environment override: `RM_USER_AUTH_BASEPATH`.
+
+**mdm-agent**: `/mdm/v1/instruction`, `/mdm/v1/instruction/status`, `/mdm/devices/v0/instruction`.
+
+## The seams (where to cut)
+
+1. **D-Bus seam, the cleanest.** xochitl never talks to the sync API itself. It calls the `rm-sync` daemon over
+   the system bus (`no.remarkable.sync`, interface `no.remarkable.sync.Synchronizer`, exact XML in
+   `tablet/reconstructed/rm-sync/dbus/no.remarkable.sync.Synchronizer.xml`). A replacement daemon that owns that
+   bus name and implements those 7 methods / 9 signals can sync `/home/root/.local/share/remarkable/xochitl`
+   to any storage (own server, WebDAV, rsync, git), with no reMarkable protocol, no tokens and no xochitl patch.
+   systemd: `rm-sync.service` is `BindsTo=xochitl.service`; replace its `ExecStart` with a drop-in.
+2. **Discovery/host seam (the rmfakecloud approach).** Redirect the hosts above to a self-hosted server
+   (`/etc/hosts` + local CA + TLS proxy). The server must speak the same protocols. Note that **rmfakecloud
+   (2026-12-04 HEAD) has no `/gentree/v1` and no OAuth device-code endpoint**, and its changelog claims compatibility
+   only up to 3.20. 3.29.1 on this tablet may need those added, depending on which protocol flag the server
+   advertises (`setProtocolFlag(u)` in the D-Bus API selects v3 vs gentree).
+3. **Telemetry/OTA**: disable the units listed above. Masking `swupdate` matters most: an OTA would
+   overwrite the modified rootfs slot.

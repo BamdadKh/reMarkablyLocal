@@ -1,0 +1,13 @@
+--- a/qt/qml/xofm/modules/qtgui/qml/MainWindow.qml
++++ b/qt/qml/xofm/modules/qtgui/qml/MainWindow.qml
+@@ -6,2 +6,10 @@
+     color: "lightgray"
++
++    // LocalRemarkable probe: proves the override .rcc is being used. Writes /tmp/localremarkable-probe
++    // (needs QML_XHR_ALLOW_FILE_WRITE=1, set by deploy-ui.sh). Safe to delete this file from overrides/.
++    Component.onCompleted: {
++        var x = new XMLHttpRequest();
++        x.open("PUT", "file:///tmp/localremarkable-probe");
++        x.send("MainWindow.qml override loaded " + new Date().toISOString() + "\n");
++    }
+ }

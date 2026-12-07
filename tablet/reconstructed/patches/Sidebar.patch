@@ -1,0 +1,7 @@
+--- a/qml/device/view/navigator/Sidebar.qml
++++ b/qml/device/view/navigator/Sidebar.qml
+@@ -125,3 +125,3 @@
+             //: Recommended character limit for translation: 12
+-            text: qsTr("My files")
++            text: qsTr("My files (local)")
+             iconSource: "qrc:/ark/icons/my_files"

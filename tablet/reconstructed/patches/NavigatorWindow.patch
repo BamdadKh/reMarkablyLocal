@@ -1,0 +1,6 @@
+--- a/qt/qml/xofm/modules/homescreen/qml/NavigatorWindow.qml
++++ b/qt/qml/xofm/modules/homescreen/qml/NavigatorWindow.qml
+@@ -17,2 +17,3 @@
+     id: root
++    Component.onCompleted: console.warn("[LocalRemarkable] QML override active: NavigatorWindow.qml")
+ 
