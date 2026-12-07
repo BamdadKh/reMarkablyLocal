@@ -10,6 +10,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QDirIterator>
 #include <QSet>
@@ -122,7 +123,11 @@ int main(int argc, char *argv[])
     // never in the official %APPDATA%/remarkable/desktop folder.
     QApplication::setOrganizationName(QStringLiteral("reMarkablyLocal"));
     QApplication::setApplicationName(QStringLiteral("reMarkablyLocal"));
-    adoptOldDataFolder();
+    // Test hook: keep settings and the saved login somewhere else, so a test run can't touch the real ones.
+    if (qEnvironmentVariableIsSet("RM_SETTINGS_DIR"))
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, qEnvironmentVariable("RM_SETTINGS_DIR"));
+    else
+        adoptOldDataFolder();
     QApplication::setApplicationVersion(QStringLiteral("3.29.0-local"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
