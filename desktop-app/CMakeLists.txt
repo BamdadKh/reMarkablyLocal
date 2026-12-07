@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(LocalRemarkable VERSION 3.29.0 LANGUAGES CXX)
+project(reMarkablyLocal VERSION 3.29.0 LANGUAGES CXX)
 
 if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/reference/metaobjects.json)
     message(FATAL_ERROR "reMarkable files are missing: run  node desktop-app/tools/setup.js  first (see README.md)")
@@ -36,7 +36,7 @@ add_custom_command(
 
 file(GLOB BACKEND_SOURCES CONFIGURE_DEPENDS src/backend/*.cpp src/backend/*.h)
 
-qt_add_executable(LocalRemarkable WIN32
+qt_add_executable(reMarkablyLocal WIN32
     src/main.cpp
     src/stubs/rmstub.h
     src/stubs/rmstub.cpp
@@ -46,9 +46,9 @@ qt_add_executable(LocalRemarkable WIN32
 )
 # optional window icon: put your own app.ico next to this file
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/app.ico)
-    target_sources(LocalRemarkable PRIVATE app.rc)
+    target_sources(reMarkablyLocal PRIVATE app.rc)
 endif()
-target_include_directories(LocalRemarkable PRIVATE src src/stubs src/backend ${STUB_DIR})
+target_include_directories(reMarkablyLocal PRIVATE src src/stubs src/backend ${STUB_DIR})
 
 # All original resources at their original qrc:/ paths.
 file(GLOB_RECURSE RM_RESOURCE_FILES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/resources
@@ -57,20 +57,20 @@ set(RM_RESOURCE_ABS "")
 foreach(f IN LISTS RM_RESOURCE_FILES)
     list(APPEND RM_RESOURCE_ABS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${f})
 endforeach()
-qt_add_resources(LocalRemarkable original_resources
+qt_add_resources(reMarkablyLocal original_resources
     PREFIX "/"
     BASE ${CMAKE_CURRENT_SOURCE_DIR}/resources
     FILES ${RM_RESOURCE_ABS}
     BIG_RESOURCES)
 
-target_link_libraries(LocalRemarkable PRIVATE
+target_link_libraries(reMarkablyLocal PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg Qt6::Network Qt6::Pdf Qt6::Xml Qt6::CorePrivate Qt6::WebSockets
     z) # screen share frames (static, from the MinGW toolchain)
 
 # Deploy Qt runtime next to the exe so it runs standalone.
 qt_generate_deploy_qml_app_script(
-    TARGET LocalRemarkable
+    TARGET reMarkablyLocal
     OUTPUT_SCRIPT deploy_script
     NO_TRANSLATIONS)
-install(TARGETS LocalRemarkable RUNTIME DESTINATION .)
+install(TARGETS reMarkablyLocal RUNTIME DESTINATION .)
 install(SCRIPT ${deploy_script})

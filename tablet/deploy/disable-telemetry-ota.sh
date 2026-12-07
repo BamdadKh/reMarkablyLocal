@@ -44,7 +44,7 @@ for u in "$@"; do
     fi
   else
     mkdir -p $DIR/$u.d
-    printf '[Unit]\n# LocalRemarkable: skipped unless %s exists\nConditionPathExists=%s\n' "$EN/enable-$u" "$EN/enable-$u" > $DIR/$u.d/$NAME
+    printf '[Unit]\n# reMarkablyLocal: skipped unless %s exists\nConditionPathExists=%s\n' "$EN/enable-$u" "$EN/enable-$u" > $DIR/$u.d/$NAME
   fi
 done
 mount | grep -q " / .*(rw" && { sync; mount -o remount,ro /; }

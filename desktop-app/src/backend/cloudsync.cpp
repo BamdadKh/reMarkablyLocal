@@ -345,7 +345,7 @@ QNetworkReply *CloudSync::get(const QString &path, const QString &fileName)
     if (!fileName.isEmpty())
         req.setRawHeader("rm-filename", fileName.toUtf8());
     req.setRawHeader("Authorization", "Bearer " + Session::instance()->userToken().toUtf8());
-    req.setRawHeader("User-Agent", "LocalRemarkable/" + QCoreApplication::applicationVersion().toUtf8());
+    req.setRawHeader("User-Agent", "reMarkablyLocal/" + QCoreApplication::applicationVersion().toUtf8());
     req.setTransferTimeout(120000);
     return Session::instance()->network()->get(req);
 }
@@ -354,7 +354,7 @@ QNetworkReply *CloudSync::put(const QString &path, const QByteArray &body, const
 {
     QNetworkRequest req(url(path));
     req.setRawHeader("Authorization", "Bearer " + Session::instance()->userToken().toUtf8());
-    req.setRawHeader("User-Agent", "LocalRemarkable/" + QCoreApplication::applicationVersion().toUtf8());
+    req.setRawHeader("User-Agent", "reMarkablyLocal/" + QCoreApplication::applicationVersion().toUtf8());
     req.setTransferTimeout(300000);
     if (fileName.isEmpty()) {
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));

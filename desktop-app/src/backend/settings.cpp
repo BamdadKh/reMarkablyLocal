@@ -4,8 +4,8 @@
 #include <QMetaEnum>
 
 SettingsBase::SettingsBase(QObject *parent)
-    : QObject(parent), m_store(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("LocalRemarkable"),
-                               QStringLiteral("LocalRemarkable"))
+    : QObject(parent), m_store(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reMarkablyLocal"),
+                               QStringLiteral("reMarkablyLocal"))
 {
 }
 

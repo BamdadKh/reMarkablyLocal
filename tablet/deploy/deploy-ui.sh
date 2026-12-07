@@ -22,4 +22,4 @@ if [ "${1:-}" = "--persist" ]; then
 else
   ssh rm "mkdir -p /etc/systemd/system/xochitl.service.d && cat > /etc/systemd/system/xochitl.service.d/zz-localremarkable.conf" <<<"$DROPIN"
 fi
-ssh rm 'systemctl daemon-reload && systemctl restart xochitl && sleep 8 && systemctl is-active xochitl && journalctl -u xochitl -b --since "-20s" --no-pager | grep -E "qrc_override|LocalRemarkable|qml.*(rror|arning)" | tail -20'
+ssh rm 'systemctl daemon-reload && systemctl restart xochitl && sleep 8 && systemctl is-active xochitl && journalctl -u xochitl -b --since "-20s" --no-pager | grep -E "qrc_override|reMarkablyLocal|qml.*(rror|arning)" | tail -20'

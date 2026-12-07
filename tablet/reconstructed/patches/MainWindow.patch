@@ -3,7 +3,7 @@
 @@ -6,2 +6,10 @@
      color: "lightgray"
 +
-+    // LocalRemarkable probe: proves the override .rcc is being used. Writes /tmp/localremarkable-probe
++    // reMarkablyLocal probe: proves the override .rcc is being used. Writes /tmp/localremarkable-probe
 +    // (needs QML_XHR_ALLOW_FILE_WRITE=1, set by deploy-ui.sh). Safe to delete this file from overrides/.
 +    Component.onCompleted: {
 +        var x = new XMLHttpRequest();

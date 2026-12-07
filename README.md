@@ -1,4 +1,4 @@
-# RemarkablyLocal
+# reMarkablyLocal
 
 An open rebuild of the reMarkable desktop app, plus tools for modifying the software on a reMarkable
 Paper Pro. The long-term aim is to run both without reMarkable's cloud.
@@ -35,11 +35,11 @@ cmake --build build
 ```
 
 ```powershell
-windeployqt --release --qmldir desktop-app/resources --no-translations build/LocalRemarkable.exe
+windeployqt --release --qmldir desktop-app/resources --no-translations build/reMarkablyLocal.exe
 ```
 
 ```powershell
-build\LocalRemarkable.exe
+build\reMarkablyLocal.exe
 ```
 
 `setup.js` reads `C:\Program Files\reMarkable\reMarkable.exe`; pass another path as an argument if yours
@@ -49,7 +49,7 @@ is elsewhere.
 
 1. On first start, log in with a one-time code from <https://my.remarkable.com/device/browser/connect>.
    The app registers itself as a desktop client on your account.
-2. Your library syncs both ways. The local copy is in `%APPDATA%\LocalRemarkable\LocalRemarkable\library`.
+2. Your library syncs both ways. The local copy is in `%APPDATA%\reMarkablyLocal\reMarkablyLocal\library`.
    **This is unofficial software writing to your account: back up anything you care about first.**
 3. Browse, import PDF/EPUB (drag and drop), organise, annotate, type text, insert images, search inside
    documents and export, as in the official app.

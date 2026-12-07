@@ -16,8 +16,8 @@ Session *Session::instance()
 
 Session::Session(QObject *parent)
     : QObject(parent)
-    , m_settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("LocalRemarkable"),
-                 QStringLiteral("LocalRemarkable"))
+    , m_settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reMarkablyLocal"),
+                 QStringLiteral("reMarkablyLocal"))
 {
     m_deviceToken = m_settings.value(QStringLiteral("auth/devicetoken")).toString();
     m_userToken = m_settings.value(QStringLiteral("auth/usertoken")).toString();

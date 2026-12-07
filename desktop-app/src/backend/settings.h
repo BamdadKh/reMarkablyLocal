@@ -1,6 +1,6 @@
 #pragma once
 // Real ::Settings / ::SettingsBase (src/xofm/libs/settings/src/settings*.cpp in the original):
-// every value persists in %APPDATA%\LocalRemarkable\LocalRemarkable.ini, group [settings]
+// every value persists in %APPDATA%\reMarkablyLocal\reMarkablyLocal.ini, group [settings]
 // (keys named after Settings::Key), raw values under their own groups.
 #include <QObject>
 #include <QSettings>

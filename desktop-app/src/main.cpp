@@ -1,4 +1,4 @@
-// LocalRemarkable: reconstructed entry point for the reMarkable desktop UI.
+// reMarkablyLocal: reconstructed entry point for the reMarkable desktop UI.
 // Loads the original QML (qrc:/qml/main.qml) against the reconstructed backend.
 #include <QQmlPropertyMap>
 #include <QApplication>
@@ -97,14 +97,29 @@ void loadFonts()
         QFontDatabase::addApplicationFont(it.next());
 }
 
+// The app used to be called LocalRemarkable: move its settings (with the login) and library to the new name.
+void adoptOldDataFolder()
+{
+    const QDir roaming(QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                       + QStringLiteral("/../..")));
+    const auto move = [&roaming](const QString &from, const QString &to) {
+        if (roaming.exists(from) && !roaming.exists(to))
+            QDir().rename(roaming.filePath(from), roaming.filePath(to));
+    };
+    move(QStringLiteral("LocalRemarkable"), QStringLiteral("reMarkablyLocal"));
+    move(QStringLiteral("reMarkablyLocal/LocalRemarkable"), QStringLiteral("reMarkablyLocal/reMarkablyLocal"));
+    move(QStringLiteral("reMarkablyLocal/LocalRemarkable.ini"), QStringLiteral("reMarkablyLocal/reMarkablyLocal.ini"));
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
 {
-    // Separate identity from the official app: its data lives in %APPDATA%/LocalRemarkable,
+    // Separate identity from the official app: its data lives in %APPDATA%/reMarkablyLocal,
     // never in the official %APPDATA%/remarkable/desktop folder.
-    QApplication::setOrganizationName(QStringLiteral("LocalRemarkable"));
-    QApplication::setApplicationName(QStringLiteral("LocalRemarkable"));
+    QApplication::setOrganizationName(QStringLiteral("reMarkablyLocal"));
+    QApplication::setApplicationName(QStringLiteral("reMarkablyLocal"));
+    adoptOldDataFolder();
     QApplication::setApplicationVersion(QStringLiteral("3.29.0-local"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 

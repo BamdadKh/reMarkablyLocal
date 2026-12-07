@@ -1,7 +1,7 @@
 // Ghidra headless post-script: decompile every function in parallel and write
 // the pseudo-C grouped by C++ namespace/class (as recovered from RTTI/demangling).
 // args: <output dir>
-//@category LocalRemarkable
+//@category reMarkablyLocal
 
 import ghidra.app.decompiler.*;
 import ghidra.app.decompiler.parallel.*;

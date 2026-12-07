@@ -41,7 +41,7 @@ e2fsck -fy "$INA" >/dev/null 2>&1 || true
 mkdir -p /run/lr-slot
 mount -t ext4 "$INA" /run/lr-slot
 tar -C /run/lr-slot -xzf /tmp/lr-overlay.tgz
-date -u +"LocalRemarkable slot built %Y-%m-%dT%H:%M:%SZ from $ACT" > /run/lr-slot/etc/localremarkable-build
+date -u +"reMarkablyLocal slot built %Y-%m-%dT%H:%M:%SZ from $ACT" > /run/lr-slot/etc/localremarkable-build
 sync; umount /run/lr-slot; rm -f /tmp/lr-overlay.tgz
 e2fsck -fn "$INA" >/dev/null 2>&1 && echo "== fsck clean" || echo "== WARNING: fsck reports problems"
 rootdev --switch

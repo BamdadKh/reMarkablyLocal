@@ -47,8 +47,8 @@ const char *settingsKeyName(int key)
 
 PlatformHelpers::PlatformHelpers(QObject *parent)
     : QObject(parent)
-    , m_settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("LocalRemarkable"),
-                 QStringLiteral("LocalRemarkable"))
+    , m_settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reMarkablyLocal"),
+                 QStringLiteral("reMarkablyLocal"))
 {
 }
 
@@ -281,8 +281,8 @@ void PlatformApp::logout()
 
 bool PlatformApp::shouldShowWhatsNew(const QString &version) const
 {
-    QSettings s(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("LocalRemarkable"),
-                QStringLiteral("LocalRemarkable"));
+    QSettings s(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reMarkablyLocal"),
+                QStringLiteral("reMarkablyLocal"));
     return s.value(QStringLiteral("app/whatsNewVersionRead")).toString() != version;
 }
 
