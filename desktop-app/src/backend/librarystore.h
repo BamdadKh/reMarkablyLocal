@@ -56,6 +56,9 @@ struct EntryData {
     QJsonObject content;
 };
 
+// Page ids of a .content file, in display order.
+QStringList pageIdsOf(const QJsonObject &content);
+
 class LibraryStore : public QObject
 {
     Q_OBJECT

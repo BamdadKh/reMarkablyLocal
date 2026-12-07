@@ -57,25 +57,103 @@ set(RM_RESOURCE_ABS "")
 foreach(f IN LISTS RM_RESOURCE_FILES)
     list(APPEND RM_RESOURCE_ABS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${f})
 endforeach()
-# The one change to the original interface: it refuses to paste PDF pages into another document, which
-# our backend can do. A patched copy is built in its place; resources/ itself stays as extracted.
-set(RM_PATCHED qml/client/desktop/document/PageOverview.qml)
-set(RM_ANCHOR "readonly property bool movingPDFPages: {")
-file(READ ${CMAKE_CURRENT_SOURCE_DIR}/resources/${RM_PATCHED} RM_QML)
-string(FIND "${RM_QML}" "${RM_ANCHOR}" RM_AT)
-if(RM_AT EQUAL -1)
-    message(FATAL_ERROR "${RM_PATCHED} changed: the PDF paste patch no longer applies")
-endif()
-string(REPLACE "${RM_ANCHOR}"
-       "readonly property bool movingPDFPages: false
-    readonly property bool unusedMovingPDFPages: {"
-       RM_QML "${RM_QML}")
-file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/patched/${RM_PATCHED} CONTENT "@RM_QML@" @ONLY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${RM_PATCHED})
-list(REMOVE_ITEM RM_RESOURCE_ABS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${RM_PATCHED})
-list(APPEND RM_RESOURCE_ABS ${CMAKE_CURRENT_BINARY_DIR}/patched/${RM_PATCHED})
-set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/patched/${RM_PATCHED}
-                            PROPERTIES QT_RESOURCE_ALIAS ${RM_PATCHED})
+# Our changes to the original interface. resources/ stays as extracted: a patched copy of each file is built in
+# its place, and configuring fails if the text a change hangs on is gone. (No semicolons in the new text.)
+macro(rm_patch_open file)
+    set(RM_PATCHED ${file})
+    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/resources/${RM_PATCHED} RM_QML)
+endmacro()
+macro(rm_patch_replace anchor text)
+    string(FIND "${RM_QML}" "${anchor}" RM_AT)
+    if(RM_AT EQUAL -1)
+        message(FATAL_ERROR "${RM_PATCHED} changed: the patch at '${anchor}' no longer applies")
+    endif()
+    string(REPLACE "${anchor}" "${text}" RM_QML "${RM_QML}")
+endmacro()
+macro(rm_patch_close)
+    file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/patched/${RM_PATCHED} CONTENT "@RM_QML@" @ONLY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${RM_PATCHED})
+    list(REMOVE_ITEM RM_RESOURCE_ABS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${RM_PATCHED})
+    list(APPEND RM_RESOURCE_ABS ${CMAKE_CURRENT_BINARY_DIR}/patched/${RM_PATCHED})
+    set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/patched/${RM_PATCHED}
+                                PROPERTIES QT_RESOURCE_ALIAS ${RM_PATCHED})
+endmacro()
+
+# The original refuses to paste PDF pages into another document, which our backend can do.
+rm_patch_open(qml/client/desktop/document/PageOverview.qml)
+rm_patch_replace("readonly property bool movingPDFPages: {"
+"readonly property bool movingPDFPages: false
+    readonly property bool unusedMovingPDFPages: {")
+rm_patch_close()
+
+# Version history (our own, src/qml/): a button in the open document and an entry in its context menu.
+rm_patch_open(qml/client/desktop/navigator/ContextMenu.qml)
+rm_patch_replace("action: actions.renameAction"
+"action: actions.renameAction
+    }
+
+    MenuItem {
+        text: qsTr(\"Version history\")
+        visible: VersionHistory.available && window.selection.size === 1 && !window.selection.includesFolders && !actions.isTrash
+        onTriggered: window.openVersionHistory(window.selection.ids[0])")
+rm_patch_close()
+
+rm_patch_open(qml/main.qml)
+rm_patch_replace("active: !exportDialog.visible &&" "active: !documentView.historyOpen && !exportDialog.visible &&")
+rm_patch_replace("    function openDocumentInWindow(document) {"
+"    function openVersionHistory(id) {
+        const document = Library.entryForId(id)
+        requestOpenDocument(document, function() {
+            documentView.open(document)
+            documentView.openHistory()
+        })
+    }
+
+    function openDocumentInWindow(document) {")
+rm_patch_close()
+
+rm_patch_open(qml/client/desktop/document/DocumentView.qml)
+rm_patch_replace("import xofm.libs.library"
+"import xofm.libs.library
+import \"qrc:/qml/rml\"")
+rm_patch_replace("    property bool showClose: true"
+"    property bool showClose: true
+    property alias historyOpen: versionHistory.visible
+    property alias versionHistoryView: versionHistory
+
+    function openHistory() {
+        exitEditMode()
+        layersFoldout.visible = false
+        versionHistory.open(document.id, documentViewport.currentPage)
+    }")
+rm_patch_replace("            id: pageOverviewButton"
+"            id: historyButton
+            iconSource: \"qrc:/ark/icons/clock\"
+            visible: !_searchResultsHeader.visible && VersionHistory.available
+            onClicked: openHistory()
+            RMToolTip {
+               active: true
+               text: qsTr(\"Version history\")
+            }
+        }
+
+        ArkControls.NavigationBar.Button {
+            id: pageOverviewButton")
+rm_patch_replace("    Timer { id: scrollBarTimer"
+"    VersionHistoryView {
+        id: versionHistory
+        z: 10
+        onClosed: documentViewport.forceActiveFocus()
+    }
+
+    onDocumentChanged: versionHistory.close()
+
+    Timer { id: scrollBarTimer")
+rm_patch_close()
+
+set_source_files_properties(src/qml/VersionHistoryView.qml PROPERTIES QT_RESOURCE_ALIAS qml/rml/VersionHistoryView.qml)
+qt_add_resources(reMarkablyLocal our_qml PREFIX "/" FILES src/qml/VersionHistoryView.qml)
+
 qt_add_resources(reMarkablyLocal original_resources
     PREFIX "/"
     BASE ${CMAKE_CURRENT_SOURCE_DIR}/resources

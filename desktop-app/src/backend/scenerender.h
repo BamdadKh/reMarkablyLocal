@@ -15,10 +15,12 @@
 #include <QSizeF>
 #include <QString>
 
+#include <functional>
 #include <memory>
 
 class QPainter;
 class QPdfDocument;
+namespace backend { struct EntryData; }
 
 namespace render {
 
@@ -45,6 +47,10 @@ struct PageSource {
 // Looks the page up in the library store (page order, redirection to the PDF page, template).
 PageSource resolvePage(const QString &docId, int pageIndex);
 PageSource resolvePageId(const QString &docId, const QString &pageId);
+// The same for a document that is not in the library, e.g. an earlier version: fileFor(suffix) gives the
+// path of "<id><suffix>" (".pdf", ".pagedata", "/<page>.rm").
+PageSource resolveEntry(const backend::EntryData &entry, const std::function<QString(const QString &)> &fileFor,
+                        int pageIndex);
 
 // Cached, thread-safe PDF access.
 class PdfCache

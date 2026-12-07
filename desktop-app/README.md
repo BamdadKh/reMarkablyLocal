@@ -9,6 +9,7 @@ are in the [top-level README](../README.md).
 | Path | What |
 |---|---|
 | `src/backend/` | Our implementations: login, cloud sync, library, rendering, editing, search, export |
+| `src/qml/` | Interface parts of our own (changes to the original QML are patches in `CMakeLists.txt`) |
 | `src/stubs/`, `tools/gen_stubs.js` | Placeholders generated for every class that has no implementation yet |
 | `tools/setup.js` | Extracts `resources/` and `reference/` from your installed app (both git-ignored) |
 | `tools/rcc_extract.js`, `tools/moc_extract.js` | Extract embedded Qt resources and class metadata from a Windows binary |
@@ -18,6 +19,13 @@ are in the [top-level README](../README.md).
 
 To replace a placeholder with a real class, add its name to `RM_STUB_EXCLUDE` in `CMakeLists.txt`, put the
 code in `src/backend/` and register it in `src/main.cpp`.
+
+## New interface elements
+
+**Anything we add must match the existing theme as closely as possible.** Use the app's own controls, colours,
+fonts and icons (`ark.controls`, `Colors`, `Values`, `StyledText`), put it where the original would put it,
+and compare a screenshot with the screen around it. Prefer working inside the current page over opening a new
+screen.
 
 ## Status
 
@@ -33,6 +41,8 @@ Works:
 - interface language: English, German, Spanish or French,
 - search inside a document (typed, PDF and EPUB text, not handwriting),
 - export to PDF, PNG, SVG and bundle,
+- version history, with your own server only: the clock button in an open document, or "Version history" in its
+  menu. Earlier versions of each page are shown in place; restore one over the current document or as a copy,
 - screen share: watch the tablet's screen live (uses the WebRTC library, `datachannel.dll`, from your installed
   official app; set `RM_DATACHANNEL_DLL` if it is elsewhere),
 - device recovery: runs the official app's `rm_recover.exe`, which re-flashes the tablet. **Never tried on a
@@ -52,6 +62,10 @@ stay. If both changed the very same item, the server's version wins; a deletion 
 of an open page is cleared when the other side's edits arrive. Only a PDF or EPUB file that differs on both
 sides still makes a "(conflict)" copy. This covers what this app does: when the tablet sends its changes, and
 how it merges them, is up to the tablet.
+
+Live changes were checked with a program standing in for the tablet and your own server on one computer: its
+changes reached the open notebook in about 0.1 s, and typing in the app was announced to it within 0.5 s.
+**Not checked with a tablet, or timed through reMarkable's cloud.**
 
 ## Your own server
 

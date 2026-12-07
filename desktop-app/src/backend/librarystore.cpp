@@ -21,6 +21,30 @@ Q_LOGGING_CATEGORY(lcLib, "rm.library")
 
 namespace backend {
 
+QStringList pageIdsOf(const QJsonObject &content)
+{
+    QStringList ids;
+    const QJsonObject cPages = content.value(QLatin1String("cPages")).toObject();
+    if (!cPages.isEmpty()) {
+        QList<QPair<QString, QString>> ordered;
+        for (const QJsonValue &v : cPages.value(QLatin1String("pages")).toArray()) {
+            const QJsonObject p = v.toObject();
+            if (p.contains(QLatin1String("deleted")))
+                continue;
+            ordered.append({p.value(QLatin1String("idx")).toObject().value(QLatin1String("value")).toString(),
+                            p.value(QLatin1String("id")).toString()});
+        }
+        std::stable_sort(ordered.begin(), ordered.end(),
+                         [](const auto &a, const auto &b) { return a.first < b.first; });
+        for (const auto &p : ordered)
+            ids.append(p.second);
+        return ids;
+    }
+    for (const QJsonValue &v : content.value(QLatin1String("pages")).toArray())
+        ids.append(v.toString());
+    return ids;
+}
+
 namespace {
 QString newUuid() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
@@ -58,30 +82,6 @@ qint64 dirSize(const QString &path)
 
 // Page ids in display order. formatVersion 2 ("cPages", CRDT sequence ordered by idx) or the older
 // plain "pages" array.
-QStringList pageIdsOf(const QJsonObject &content)
-{
-    QStringList ids;
-    const QJsonObject cPages = content.value(QLatin1String("cPages")).toObject();
-    if (!cPages.isEmpty()) {
-        QList<QPair<QString, QString>> ordered;
-        for (const QJsonValue &v : cPages.value(QLatin1String("pages")).toArray()) {
-            const QJsonObject p = v.toObject();
-            if (p.contains(QLatin1String("deleted")))
-                continue;
-            ordered.append({p.value(QLatin1String("idx")).toObject().value(QLatin1String("value")).toString(),
-                            p.value(QLatin1String("id")).toString()});
-        }
-        std::stable_sort(ordered.begin(), ordered.end(),
-                         [](const auto &a, const auto &b) { return a.first < b.first; });
-        for (const auto &p : ordered)
-            ids.append(p.second);
-        return ids;
-    }
-    for (const QJsonValue &v : content.value(QLatin1String("pages")).toArray())
-        ids.append(v.toString());
-    return ids;
-}
-
 // fractional index between two CRDT positions (strings compared lexicographically)
 QString idxAfter(const QString &prev)
 {

@@ -74,18 +74,27 @@ PageSource resolvePageId(const QString &docId, const QString &pageId)
 
 PageSource resolvePage(const QString &docId, int pageIndex)
 {
-    PageSource s;
     LibraryStore *store = LibraryStore::instance();
     const backend::EntryData *e = store->entry(docId);
-    if (!e || e->isCollection)
+    if (!e)
+        return {};
+    return resolveEntry(*e, [store, docId](const QString &suffix) { return store->filePath(docId, suffix); }, pageIndex);
+}
+
+PageSource resolveEntry(const backend::EntryData &entry, const std::function<QString(const QString &)> &fileFor,
+                        int pageIndex)
+{
+    PageSource s;
+    const backend::EntryData *e = &entry;
+    if (e->isCollection)
         return s;
-    s.docId = docId;
+    s.docId = e->id;
     s.fileType = e->fileType;
     const bool imported = e->fileType == QLatin1String("pdf") || e->fileType == QLatin1String("epub");
     if (e->fileType == QLatin1String("pdf"))
-        s.pdfPath = store->filePath(docId, QStringLiteral(".pdf"));
+        s.pdfPath = fileFor(QStringLiteral(".pdf"));
     else if (e->fileType == QLatin1String("epub"))
-        s.epubPath = store->filePath(docId, QStringLiteral(".epub"));
+        s.epubPath = fileFor(QStringLiteral(".epub"));
 
     if (pageIndex >= 0 && pageIndex < e->pageIds.size()) {
         s.pageIndex = pageIndex;
@@ -97,7 +106,7 @@ PageSource resolvePage(const QString &docId, int pageIndex)
             s.sourcePage = redir.isEmpty() ? -1 : redir.value(QLatin1String("value")).toInt(-1);
         } else {
             s.sourcePage = legacyRedirect(e->content, pageIndex, imported);
-            const QString pagedata = store->filePath(docId, QStringLiteral(".pagedata"));
+            const QString pagedata = fileFor(QStringLiteral(".pagedata"));
             QFile f(pagedata);
             if (f.open(QIODevice::ReadOnly)) {
                 const QList<QByteArray> lines = f.readAll().split('\n');
@@ -105,7 +114,7 @@ PageSource resolvePage(const QString &docId, int pageIndex)
                     s.templateName = QString::fromUtf8(lines.at(pageIndex)).trimmed();
             }
         }
-        s.rmPath = store->filePath(docId, QString()) + QLatin1Char('/') + s.pageId + QStringLiteral(".rm");
+        s.rmPath = fileFor(QLatin1Char('/') + s.pageId + QStringLiteral(".rm"));
     } else if (imported && e->pageIds.isEmpty() && pageIndex >= 0) {
         // freshly imported document without a page map yet: identity mapping
         s.pageIndex = pageIndex;

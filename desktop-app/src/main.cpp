@@ -22,6 +22,7 @@
 
 #include "documentcover.h"
 #include "documentsearch.h"
+#include "historyclient.h"
 #include "screenshare.h"
 #include "devicerecovery.h"
 #include "stubs.h"
@@ -158,6 +159,7 @@ int main(int argc, char *argv[])
         singletonNames.insert(QString::fromLatin1(g.qmlName));
     registerStubTypes(singletonNames);
     // explicit qmlRegisterType names from the original PlatformApp::createMembers()
+    qmlRegisterSingletonInstance("com.remarkable", 1, 0, "VersionHistory", backend::HistoryClient::instance());
     qmlRegisterType<screenshare::Painter>("com.remarkable", 1, 0, "ScreenSharePainter");
     qmlRegisterType<xofm::libs::recovery::DeviceRecovery>("xofm.libs.recovery", 1, 0, "DeviceRecovery");
     qmlRegisterType<xofm::libs::recovery::DeviceRecovery>("com.remarkable", 1, 0, "DeviceRecovery");
