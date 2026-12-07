@@ -22,6 +22,7 @@
 #include "documentcover.h"
 #include "documentsearch.h"
 #include "screenshare.h"
+#include "devicerecovery.h"
 #include "stubs.h"
 #include "authentication.h"
 #include "platformhelpers.h"
@@ -138,6 +139,8 @@ int main(int argc, char *argv[])
     registerStubTypes(singletonNames);
     // explicit qmlRegisterType names from the original PlatformApp::createMembers()
     qmlRegisterType<screenshare::Painter>("com.remarkable", 1, 0, "ScreenSharePainter");
+    qmlRegisterType<xofm::libs::recovery::DeviceRecovery>("xofm.libs.recovery", 1, 0, "DeviceRecovery");
+    qmlRegisterType<xofm::libs::recovery::DeviceRecovery>("com.remarkable", 1, 0, "DeviceRecovery");
     qmlRegisterType<TriangleItem>("com.remarkable", 1, 0, "Triangle");
     qmlRegisterType<DocumentCover>("com.remarkable", 1, 0, "DocumentCover");
     qmlRegisterType<DocumentSearchController>("com.remarkable", 1, 0, "DocumentSearchController");
