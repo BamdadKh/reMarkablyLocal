@@ -1817,4 +1817,300 @@ QByteArray reorderGroupItems(const QByteArray &data, const QList<CrdtId> &order)
     return out;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Three-way merge of a page. Every scene item and text character has an id, so two sets of edits made
+// from the same base combine by rule, with no conflict: what one side added or changed is taken, a
+// deletion beats a change, and when both changed the same thing the remote one wins.
+
+namespace {
+
+struct MergeBlock {
+    QByteArray key;
+    QByteArray bytes; // the whole block, header included
+    int type = 0;
+    CrdtId item;      // scene item blocks only
+    bool deleted = false;
+};
+
+bool isItemType(int t) { return t == 0x03 || t == 0x04 || t == 0x05 || t == 0x06 || t == 0x08 || t == 0x0F; }
+QByteArray idKey(const CrdtId &id) { return QByteArray::number(id.part1) + ':' + QByteArray::number(id.part2); }
+
+QList<MergeBlock> mergeBlocks(const QByteArray &data)
+{
+    QList<MergeBlock> out;
+    for (const BlockInfo &blk : scanBlocks(data)) {
+        MergeBlock m;
+        m.type = blk.type;
+        m.bytes = data.mid(blk.lengthPos, blk.end - blk.lengthPos);
+        Reader b(data);
+        b.seek(blk.payload);
+        b.setEnd(blk.end);
+        if (isItemType(blk.type)) {
+            const CrdtId parent = b.id(1);
+            m.item = b.id(2);
+            b.id(3);
+            b.id(4);
+            m.deleted = b.int32(5) > 0;
+            m.key = "i" + idKey(parent) + "/" + idKey(m.item);
+        } else if (blk.type == 0x01 || blk.type == 0x02) {
+            m.key = QByteArray(blk.type == 0x01 ? "t" : "n") + idKey(b.id(1));
+        } else {
+            m.key = "s" + QByteArray::number(blk.type);
+        }
+        out.append(m);
+    }
+    return out;
+}
+
+QHash<QByteArray, MergeBlock> byKey(const QList<MergeBlock> &blocks)
+{
+    QHash<QByteArray, MergeBlock> h;
+    for (const MergeBlock &b : blocks)
+        h.insert(b.key, b);
+    return h;
+}
+
+using IdMap = QHash<CrdtId, CrdtId>;
+
+// Renumbers the ids a block refers to (its own, its neighbours', the layer it creates or names).
+QByteArray remapBlock(const MergeBlock &m, const IdMap &map)
+{
+    const bool item = isItemType(m.type);
+    if (map.isEmpty() || (!item && m.type != 0x01 && m.type != 0x02))
+        return m.bytes;
+    const QByteArray payload = m.bytes.mid(8);
+    Reader b(payload);
+    auto mapped = [&](const CrdtId &id) { return map.value(id, id); };
+    QByteArray out;
+    if (item) {
+        for (int field = 1; field <= 4; ++field)
+            appendId(out, field, mapped(b.id(field)));
+        const qsizetype rest = b.pos();
+        QByteArray tail = payload.mid(rest);
+        if (m.type == 0x04) { // the value names the layer's node
+            Reader v(payload);
+            v.seek(rest);
+            v.int32(5);
+            if (v.ok() && v.peekTag(6, TagLength4)) {
+                v.beginSub(6);
+                const quint8 kind = v.u8();
+                const CrdtId node = v.id(2);
+                if (v.ok()) {
+                    QByteArray value(1, char(kind));
+                    appendId(value, 2, mapped(node));
+                    tail = payload.mid(rest, 5); // deleted_length
+                    appendSub(tail, 6, value);
+                }
+            }
+        }
+        out.append(tail);
+    } else {
+        appendId(out, 1, mapped(b.id(1)));
+        out.append(payload.mid(b.pos()));
+    }
+    if (!b.ok())
+        return m.bytes;
+    return makeBlock(m.type, quint8(m.bytes[5]), quint8(m.bytes[6]), out);
+}
+
+// id -> what it stands for
+QHash<CrdtId, QByteArray> idsOf(const QList<MergeBlock> &blocks, const TextModel &text)
+{
+    QHash<CrdtId, QByteArray> out;
+    for (const MergeBlock &b : blocks)
+        if (isItemType(b.type))
+            out.insert(b.item, b.bytes);
+    for (const TextChar &c : text.chars)
+        out.insert(c.id, QByteArray()); // characters alone say nothing: two people can type the same one
+    return out;
+}
+
+TextModel mergeText(const TextModel &base, const TextModel &local, const TextModel &remote)
+{
+    TextModel out = remote.present ? remote : local;
+    QSet<CrdtId> baseIds;
+    for (const TextChar &c : base.chars)
+        baseIds.insert(c.id);
+    CrdtId previous{0, 0};
+    for (const TextChar &c : local.chars) {
+        auto indexOf = [&](const CrdtId &id) {
+            for (int i = 0; i < out.chars.size(); ++i)
+                if (out.chars[i].id == id)
+                    return i;
+            return -1;
+        };
+        const int at = indexOf(c.id);
+        if (at >= 0) {
+            if (c.deleted && !out.chars[at].deleted) {
+                out.chars[at].deleted = true;
+                out.chars[at].isFormat = false;
+                out.chars[at].format = 0;
+            }
+        } else if (!baseIds.contains(c.id)) {
+            out.chars.insert(previous.isNull() ? 0 : indexOf(previous) + 1, c);
+        } else {
+            continue; // the remote side dropped it for good
+        }
+        previous = c.id;
+    }
+    for (auto it = local.styles.cbegin(); it != local.styles.cend(); ++it) {
+        const auto theirs = out.styles.constFind(it.key());
+        const auto old = base.styles.constFind(it.key());
+        const bool changed = old == base.styles.cend() || old->code != it->code;
+        if (theirs == out.styles.cend() || (changed && theirs->ts < it->ts))
+            out.styles.insert(it.key(), *it);
+    }
+    if (remote.x == base.x && remote.y == base.y && remote.width == base.width) {
+        out.x = local.x;
+        out.y = local.y;
+        out.width = local.width;
+    }
+    out.present = true;
+    return out;
+}
+
+// Image table: the union of both, one entry per asset.
+QByteArray mergeImageTable(const QByteArray &local, const QByteArray &remote)
+{
+    auto entries = [](const QByteArray &block) {
+        QList<QByteArray> out;
+        const QByteArray payload = block.mid(8);
+        Reader b(payload);
+        b.beginSub(1);
+        const quint64 n = b.varuint();
+        for (quint64 i = 0; i < n && b.ok(); ++i) {
+            const qsizetype start = b.pos();
+            const qsizetype end = b.beginSub(0);
+            b.endSub();
+            if (b.ok())
+                out.append(payload.mid(start, end - start));
+        }
+        return out;
+    };
+    QList<QByteArray> all = entries(remote);
+    QSet<QByteArray> assets;
+    for (const QByteArray &e : std::as_const(all))
+        assets.insert(e.mid(5, 16));
+    const qsizetype theirs = all.size();
+    for (const QByteArray &e : entries(local))
+        if (!assets.contains(e.mid(5, 16)))
+            all.append(e);
+    if (all.size() == theirs)
+        return remote;
+    QByteArray list;
+    appendVarUint(list, quint64(all.size()));
+    for (const QByteArray &e : std::as_const(all))
+        list.append(e);
+    QByteArray payload;
+    appendSub(payload, 1, list);
+    return makeBlock(0x0E, quint8(remote[5]), quint8(remote[6]), payload);
+}
+
+} // namespace
+
+QByteArray mergePage(const QByteArray &base, const QByteArray &local, const QByteArray &remote)
+{
+    if (local == remote || local == base)
+        return remote;
+    if (remote == base)
+        return local;
+    const QByteArray v6("reMarkable .lines file, version=6");
+    if (!local.startsWith(v6) || !remote.startsWith(v6))
+        return remote;
+
+    const QList<MergeBlock> baseBlocks = mergeBlocks(base), localBlocks = mergeBlocks(local),
+                            remoteBlocks = mergeBlocks(remote);
+    TextModel baseText, localText, remoteText;
+    readTextModel(base, baseText);
+    readTextModel(local, localText);
+    readTextModel(remote, remoteText);
+
+    // Both sides number their new items from the same point, so the same id can mean two different
+    // things. Then all of our new ids move past everything in use (together, so format mark pairs stay
+    // consecutive). Only a scene item that is byte for byte the same on both sides is the same item.
+    const QHash<CrdtId, QByteArray> inBase = idsOf(baseBlocks, baseText), inLocal = idsOf(localBlocks, localText),
+                                    inRemote = idsOf(remoteBlocks, remoteText);
+    auto sameItem = [&](const CrdtId &id) { return !inLocal.value(id).isEmpty() && inLocal.value(id) == inRemote.value(id); };
+    QSet<int> clashing;
+    QHash<int, quint64> firstNew, usedMax;
+    for (auto it = inLocal.cbegin(); it != inLocal.cend(); ++it) {
+        if (inBase.contains(it.key()) || sameItem(it.key()))
+            continue;
+        const int author = it.key().part1;
+        firstNew[author] = firstNew.contains(author) ? std::min(firstNew[author], it.key().part2) : it.key().part2;
+        if (inRemote.contains(it.key()))
+            clashing.insert(author);
+    }
+    for (const QByteArray *data : {&local, &remote}) {
+        Scene scene;
+        readSceneData(*data, scene, nullptr); // counts timestamp ids too
+        for (int author : std::as_const(clashing))
+            usedMax[author] = std::max(usedMax[author], quint64(scene.maxIds.value(author)));
+    }
+    IdMap map;
+    for (auto it = inLocal.cbegin(); it != inLocal.cend(); ++it) {
+        const int author = it.key().part1;
+        if (clashing.contains(author) && !inBase.contains(it.key()) && !sameItem(it.key()))
+            map.insert(it.key(), CrdtId{it.key().part1, usedMax.value(author) + 1 + it.key().part2 - firstNew.value(author)});
+    }
+    for (TextChar &c : localText.chars)
+        c.id = map.value(c.id, c.id);
+    QMap<CrdtId, TextStyleEntry> styles;
+    for (auto it = localText.styles.cbegin(); it != localText.styles.cend(); ++it)
+        styles.insert(map.value(it.key(), it.key()), it.value());
+    localText.styles = styles;
+
+    QList<MergeBlock> mine = localBlocks;
+    for (MergeBlock &m : mine) {
+        m.bytes = remapBlock(m, map);
+        if (isItemType(m.type) || m.type == 0x01 || m.type == 0x02) {
+            const QByteArray whole = local.left(kHeaderSize) + m.bytes;
+            m.key = mergeBlocks(whole).value(0).key;
+        }
+    }
+
+    const QHash<QByteArray, MergeBlock> B = byKey(baseBlocks), L = byKey(mine), R = byKey(remoteBlocks);
+    QByteArray out = remote.left(kHeaderSize);
+    bool textDone = false;
+    for (const MergeBlock &r : remoteBlocks) {
+        const bool hasL = L.contains(r.key), hasB = B.contains(r.key);
+        const MergeBlock l = L.value(r.key), b = B.value(r.key);
+        if (!hasL) {
+            if (!(hasB && b.bytes == r.bytes)) // dropped here and unchanged there: stays dropped
+                out.append(r.bytes);
+        } else if (r.type == 0x07) {
+            textDone = true;
+            if (l.bytes == b.bytes && map.isEmpty()) {
+                out.append(r.bytes);
+            } else {
+                const QByteArray merged = writeTextModel(remote, mergeText(baseText, localText, remoteText));
+                for (const MergeBlock &m : mergeBlocks(merged))
+                    if (m.type == 0x07)
+                        out.append(m.bytes);
+            }
+        } else if (r.type == 0x0E) {
+            out.append(mergeImageTable(l.bytes, r.bytes));
+        } else if (hasB && r.bytes == b.bytes) {
+            out.append(r.deleted ? r.bytes : l.bytes);
+        } else if (l.deleted && !r.deleted) {
+            out.append(l.bytes);
+        } else {
+            out.append(r.bytes);
+        }
+    }
+    for (const MergeBlock &l : std::as_const(mine)) {
+        if (R.contains(l.key) || (B.contains(l.key) && B.value(l.key).bytes == l.bytes))
+            continue;
+        if (l.type == 0x07 && !textDone) {
+            const QByteArray written = writeTextModel(remote, localText);
+            for (const MergeBlock &m : mergeBlocks(written))
+                if (m.type == 0x07)
+                    out.append(m.bytes);
+        } else {
+            out.append(l.bytes);
+        }
+    }
+    return out;
+}
+
 } // namespace rm

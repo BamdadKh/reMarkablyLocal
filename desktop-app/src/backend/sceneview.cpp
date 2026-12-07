@@ -5,6 +5,7 @@
 // manager's scene-to-view transform. PDF pages are rasterised for the visible region only and
 // cached until the zoom or the visible region changes enough.
 #include "sceneview.h"
+#include "cloudsync.h"
 #include "libraryqml.h"
 #include "librarystore.h"
 
@@ -144,6 +145,7 @@ void SceneTileManager::scrollToMakeScenePositionVisible(const QPointF &posInScen
 SceneController::SceneController(QObject *parent) : QObject(parent)
 {
     rmstub::applyOverrides("SceneController", m_props);
+    connect(backend::CloudSync::instance(), &backend::CloudSync::filesChanged, this, &SceneController::adoptDiskChanges);
     const QRectF note(-render::kPaperWidth / 2, 0, render::kPaperWidth, render::kPaperHeight);
     m_props.insert(QStringLiteral("defaultNoteBounds"), note);
     m_props.insert(QStringLiteral("defaultPortraitBounds"), note);
@@ -192,6 +194,7 @@ void SceneController::load(const PageSource &src)
         if (rf.open(QIODevice::ReadOnly))
             m_bytes = rf.readAll();
     }
+    m_disk = m_bytes;
     QString err;
     if (!rm::readScene(src.rmPath, m_scene, &err)) // also resolves the page's image files
         qCWarning(lcScene) << "cannot read" << src.rmPath << err;

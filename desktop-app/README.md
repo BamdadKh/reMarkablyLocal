@@ -22,7 +22,9 @@ code in `src/backend/` and register it in `src/main.cpp`.
 ## Status
 
 Works:
-- login and two-way sync with the reMarkable cloud (or a server you point it at),
+- login and two-way sync with the reMarkable cloud (or a server you point it at). Changes go both ways at
+  once, also into a page that is open. Edits made on both sides are merged (see below),
+- calls itself reMarkablyLocal where it names the app, so you can tell it from the official one,
 - library: folders, favourites, tags, trash, PDF/EPUB import, password-protected PDFs,
 - notebooks, PDFs and EPUBs: viewing, selection editing, typed text (input methods included), layers, links,
 - images in notes: paste one from the clipboard, click it to select, move, resize, copy or delete it,
@@ -42,6 +44,14 @@ Not there yet:
 - handwriting conversion: reMarkable's service rejects our requests. We will not pursue that; our own server
   will do the conversion,
 - pen drawing: the official desktop app has none; we plan to add it.
+
+## When both sides change the same thing
+
+The app merges notebook pages item by item and typed text character by character, so both sides' additions
+stay. If both changed the very same item, the server's version wins; a deletion beats a change. Undo history
+of an open page is cleared when the other side's edits arrive. Only a PDF or EPUB file that differs on both
+sides still makes a "(conflict)" copy. This covers what this app does: when the tablet sends its changes, and
+how it merges them, is up to the tablet.
 
 ## Your own server
 

@@ -204,4 +204,7 @@ bool layerBlocksMatchTemplate(const QByteArray &data);
 
 QColor penColor(int color, const std::optional<QRgb> &argb);
 
+// Combines the edits two sides made to a page since base. Never fails and never conflicts (see rmlines.cpp).
+QByteArray mergePage(const QByteArray &base, const QByteArray &local, const QByteArray &remote);
+
 } // namespace rm

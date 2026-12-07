@@ -612,6 +612,8 @@ private:
     void restoreBytes(const QByteArray &bytes);
     void reloadSceneFromBytes();
     void flushSave();
+    void adoptDiskChanges(); // another side's edits arrived: merge them into the open page
+    void dropMissingFromSelection();
     void emitSelection(bool resetHandler);
     QRectF selectionBounds() const;
     QList<const rm::Stroke *> strokesOf(const QSet<rm::CrdtId> &ids) const;
@@ -634,6 +636,7 @@ private:
     QString m_preedit;
     int m_preeditCursor = 0;
     QByteArray m_bytes;                 // current content of the page's .rm file (v6 only is editable)
+    QByteArray m_disk;                  // what that file held when last read or written here
     QList<QByteArray> m_undo, m_redo;
     QSet<rm::CrdtId> m_selected;
     QTimer *m_saveTimer = nullptr;

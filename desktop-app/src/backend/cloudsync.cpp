@@ -1,4 +1,5 @@
 #include "cloudsync.h"
+#include "syncmerge.h"
 
 #include "librarystore.h"
 #include "session.h"
@@ -20,6 +21,8 @@
 #include <QUuid>
 #include <QWebSocket>
 
+#include <memory>
+
 Q_LOGGING_CATEGORY(lcSync, "rm.sync")
 
 namespace backend {
@@ -28,7 +31,8 @@ namespace {
 
 constexpr int kMaxParallel = 6;
 constexpr int kMaxAttempts = 3;
-constexpr int kPollMs = 60 * 1000;
+constexpr int kPollMs = 15 * 1000; // only a fallback: changes are pushed and announced
+const QString kBaseDir = QStringLiteral(".localremarkable-base"); // last synced versions, for merging
 const QString kStateFile = QStringLiteral(".localremarkable-sync.json");
 const QString kLogFile = QStringLiteral(".localremarkable-sync.log");
 const QString kDocType = QStringLiteral("80000000");
@@ -152,8 +156,8 @@ CloudSync::CloudSync(QObject *parent) : QObject(parent)
     });
     // Local edits push soon after they happen. Reloads caused by sync itself don't count.
     connect(LibraryStore::instance(), &LibraryStore::changed, this, [this] {
-        if (!m_running && !m_selfReload)
-            requestSync(4000);
+        if (!m_selfReload)
+            requestSync(150); // during a run this queues the next one
     });
     if (qEnvironmentVariableIsSet("RM_SYNC_DISABLE"))
         m_suspended = true;
@@ -178,7 +182,7 @@ void CloudSync::ensureNotifications()
             qCDebug(lcSync) << "notification" << event;
             Q_EMIT notification(message);
             if (!event.startsWith(QLatin1String("Screenshare")))
-                requestSync(500);
+                requestSync(50);
         });
         connect(m_ws, &QWebSocket::connected, this, [this] { m_wsFailures = 0; qCDebug(lcSync) << "notifications connected"; });
         connect(m_ws, &QWebSocket::disconnected, this, [this] { qCDebug(lcSync) << "notifications closed"; });
@@ -726,6 +730,7 @@ void CloudSync::resolveAndTransfer()
     QStringList conflicts;
     int remoteRemovals = 0;
     int localRemovals = 0;
+    QStringList merges; // changed on both sides
 
     for (const QString &id : std::as_const(ids)) {
         const SyncDoc P = m_prev.value(id), L = m_local.value(id), R = m_remote.value(id);
@@ -749,7 +754,18 @@ void CloudSync::resolveAndTransfer()
             fin = R.files;
         } else if (!hasR) {              // deleted there, changed here: keep ours
             fin = L.files;
-        } else {                         // both changed: merge file by file
+        } else {                         // both changed
+            bool mergeable = true;
+            for (auto it = L.files.cbegin(); it != L.files.cend(); ++it) {
+                const QString p = P.files.value(it.key()).hash, r = R.files.value(it.key()).hash;
+                if (R.files.contains(it.key()) && it->hash != r && it->hash != p && r != p && !canMergeSyncedFile(it.key()))
+                    mergeable = false;
+            }
+            if (mergeable) {
+                merges.append(id);
+                continue;
+            }
+            // two different PDFs cannot be combined
             QSet<QString> names;
             for (const SyncFiles *f : {&P.files, &L.files, &R.files})
                 for (auto it = f->cbegin(); it != f->cend(); ++it)
@@ -800,6 +816,11 @@ void CloudSync::resolveAndTransfer()
             m_needRootUpdate = true;
             m_pendingIndexes.insert(fd.hash, buildIndex(id, fin, m_schema));
         }
+    }
+
+    if (!merges.isEmpty()) {
+        mergeDocuments(merges); // writes the merged files here, then starts over to upload them
+        return;
     }
 
     // A sync never wipes a big part of the server in one go: that smells like a lost local folder.
@@ -861,6 +882,13 @@ void CloudSync::resolveAndTransfer()
                     return false;
                 }
                 const QString path = root + QLatin1Char('/') + d.name;
+                // edited here since the scan: leave it, the next run merges the two
+                const QString scanned = m_local.value(d.name.left(36)).files.value(d.name).hash;
+                if (!scanned.isEmpty() && fileHash(path) != scanned) {
+                    m_lastError = QStringLiteral("%1 changed during sync").arg(d.name);
+                    m_pending = true;
+                    return false;
+                }
                 QDir().mkpath(QFileInfo(path).absolutePath());
                 QSaveFile f(path);
                 if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) {
@@ -906,6 +934,132 @@ void CloudSync::resolveAndTransfer()
         uploadIndexesAndRoot();
     else
         m_queueDrained = [this] { uploadIndexesAndRoot(); };
+}
+
+QString CloudSync::fileHash(const QString &path) const
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? sha256Hex(f.readAll()) : QString();
+}
+
+void CloudSync::mergeDocuments(const QStringList &ids)
+{
+    const QString root = LibraryStore::instance()->root();
+    const QString bases = root + QLatin1Char('/') + kBaseDir + QLatin1Char('/');
+    auto blobs = std::make_shared<QHash<QString, QByteArray>>();
+    auto fetch = [this, blobs](const QString &name, const QString &hash, bool required) {
+        enqueue(Job{
+            [this, name, hash] { return get(QStringLiteral("/sync/v3/files/") + hash, name); },
+            [this, blobs, name, hash, required](QNetworkReply *reply) {
+                const QByteArray data = reply->readAll();
+                if (reply->error() == QNetworkReply::NoError && sha256Hex(data) == hash) {
+                    blobs->insert(hash, data);
+                    return true;
+                }
+                if (required)
+                    m_lastError = QStringLiteral("Download of %1 failed: %2").arg(name, reply->errorString());
+                return !required;
+            }});
+    };
+    auto apply = [this, ids, blobs, root, bases] {
+        auto read = [](const QString &path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        for (const QString &id : ids) {
+            const SyncDoc P = m_prev.value(id), L = m_local.value(id), R = m_remote.value(id);
+            QSet<QString> names;
+            for (const SyncFiles *f : {&L.files, &R.files})
+                for (auto it = f->cbegin(); it != f->cend(); ++it)
+                    names.insert(it.key());
+            bool complete = true;
+            for (const QString &n : std::as_const(names)) {
+                if (!isSafeRemoteName(id, n)) {
+                    finish(false, QStringLiteral("Refusing unsafe file name from the server: %1").arg(n));
+                    return;
+                }
+                const QString p = P.files.value(n).hash, l = L.files.value(n).hash, r = R.files.value(n).hash;
+                const QString path = root + QLatin1Char('/') + n;
+                if (l == r || r == p)
+                    continue; // ours stands
+                const QByteArray local = read(path);
+                if (!l.isEmpty() && sha256Hex(local) != l) {
+                    complete = false; // edited this very moment: merged in the next run, from the same base
+                    continue;
+                }
+                if (r.isEmpty()) {
+                    if (l == p)
+                        QFile::remove(path);
+                    continue;
+                }
+                QByteArray data = blobs->value(r);
+                if (!l.isEmpty() && l != p) {
+                    QByteArray base = blobs->value(p);
+                    if (base.isEmpty() && !p.isEmpty())
+                        base = read(bases + p);
+                    data = mergeSyncedFile(n, base, local, data);
+                    appendLog(QStringLiteral("merged %1").arg(n));
+                }
+                QDir().mkpath(QFileInfo(path).absolutePath());
+                QSaveFile f(path);
+                if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) {
+                    finish(false, QStringLiteral("Can't write %1").arg(path));
+                    return;
+                }
+            }
+            // from here on the server's version is the common base, and ours differs from it
+            QDir().mkpath(bases);
+            for (auto it = R.files.cbegin(); it != R.files.cend(); ++it) {
+                if (!blobs->contains(it->hash))
+                    continue;
+                QSaveFile f(bases + it->hash);
+                if (f.open(QIODevice::WriteOnly) && f.write(blobs->value(it->hash)) >= 0)
+                    f.commit();
+            }
+            if (complete)
+                m_prev.insert(id, R);
+        }
+        m_restarts = 0;
+        retryFromScratch();
+    };
+    for (const QString &id : ids) {
+        const SyncDoc P = m_prev.value(id), L = m_local.value(id), R = m_remote.value(id);
+        for (auto it = R.files.cbegin(); it != R.files.cend(); ++it) {
+            const QString n = it.key(), p = P.files.value(n).hash, l = L.files.value(n).hash;
+            if (it->hash == l || it->hash == p || !isSafeRemoteName(id, n))
+                continue;
+            fetch(n, it->hash, true);
+            if (!l.isEmpty() && l != p && !p.isEmpty() && !QFileInfo::exists(bases + p))
+                fetch(n, p, false);
+        }
+    }
+    if (m_queue.isEmpty() && m_inFlight == 0)
+        apply();
+    else
+        m_queueDrained = apply;
+}
+
+// Keeps a copy of what was just synced, so a later change on both sides can be merged.
+void CloudSync::saveBases()
+{
+    const QString root = LibraryStore::instance()->root();
+    const QDir bases(root + QLatin1Char('/') + kBaseDir);
+    QDir().mkpath(bases.path());
+    QSet<QString> wanted;
+    for (const SyncDoc &d : std::as_const(m_final)) {
+        for (auto it = d.files.cbegin(); it != d.files.cend(); ++it) {
+            const QString &n = it.key();
+            if (!n.endsWith(QLatin1String(".rm")) && !n.endsWith(QLatin1String(".content"))
+                && !n.endsWith(QLatin1String(".metadata")))
+                continue;
+            wanted.insert(it->hash);
+            if (!bases.exists(it->hash) && fileHash(root + QLatin1Char('/') + n) == it->hash)
+                QFile::copy(root + QLatin1Char('/') + n, bases.filePath(it->hash));
+        }
+    }
+    for (const QString &f : bases.entryList(QDir::Files))
+        if (!wanted.contains(f))
+            QFile::remove(bases.filePath(f));
 }
 
 void CloudSync::applyLocalDeletes()
@@ -1033,6 +1187,7 @@ void CloudSync::finish(bool ok, const QString &error)
         m_prev = m_final;
         m_prevRoot = m_remoteRoot;
         m_prevGeneration = m_remoteGeneration;
+        saveBases();
         m_lastSyncMs = QDateTime::currentMSecsSinceEpoch();
         m_restarts = 0;
         m_triedFallbackHost = false;
@@ -1055,8 +1210,9 @@ void CloudSync::finish(bool ok, const QString &error)
     m_local.clear();
     Q_EMIT statusChanged(ok ? Done : Failed, error);
     Q_EMIT progressChanged();
+    Q_EMIT filesChanged(); // open pages look for a newer version of themselves
     if (m_pending)
-        requestSync(ok ? 2000 : 30000);
+        requestSync(ok ? 100 : error.endsWith(QLatin1String("changed during sync")) ? 300 : 30000);
 }
 
 void CloudSync::check(std::function<void(bool, const QString &)> done)

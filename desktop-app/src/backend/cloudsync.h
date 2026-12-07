@@ -70,6 +70,7 @@ public:
     static QByteArray crc32cHeader(const QByteArray &data);
 
 Q_SIGNALS:
+    void filesChanged(); // a run ended; files on disk may have changed
     // a message from the notifications socket (screen share signaling arrives here)
     void notification(const QJsonObject &message);
     void statusChanged(int status, const QString &detail);
@@ -113,6 +114,10 @@ private:
     QNetworkReply *get(const QString &path, const QString &fileName = {});
     QNetworkReply *put(const QString &path, const QByteArray &body, const QString &fileName);
     void runQueue();
+    void mergeDocuments(const QStringList &ids);
+    void saveBases();
+    QString fileHash(const QString &path) const;
+
     struct Job {
         std::function<QNetworkReply *()> start;
         std::function<bool(QNetworkReply *)> done; // false = fatal error

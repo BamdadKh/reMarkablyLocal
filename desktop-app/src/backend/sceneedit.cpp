@@ -234,33 +234,43 @@ void SceneController::applyEdit(const QByteArray &newBytes, const QString &what,
     if (!m_saveTimer) {
         m_saveTimer = new QTimer(this);
         m_saveTimer->setSingleShot(true);
-        m_saveTimer->setInterval(600);
+        m_saveTimer->setInterval(200);
         connect(m_saveTimer, &QTimer::timeout, this, &SceneController::flushSave);
     }
-    m_saveTimer->start();
+    if (!m_saveTimer->isActive()) // not restarted: continuous typing still saves, and so syncs
+        m_saveTimer->start();
 }
 
-void SceneController::flushSave()
+void SceneController::adoptDiskChanges()
 {
-    if (!m_dirty || !m_source.valid || m_source.rmPath.isEmpty())
+    if (!m_source.valid || m_source.rmPath.isEmpty())
         return;
-    m_dirty = false;
-    QSaveFile f(m_source.rmPath);
-    if (!f.open(QIODevice::WriteOnly) || f.write(m_bytes) != m_bytes.size() || !f.commit()) {
-        qCWarning(lcEdit) << "cannot save" << m_source.rmPath << f.errorString();
-        m_dirty = true;
+    QFile f(m_source.rmPath);
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    const QByteArray disk = f.readAll();
+    if (disk == m_disk) {
+        rm::resolveImagePaths(m_scene, pageImageDir()); // a picture may have arrived after its page
         return;
     }
-    qCInfo(lcEdit) << "saved" << m_source.rmPath << m_bytes.size() << "bytes";
-    backend::LibraryStore::instance()->touchDocument(m_source.docId);
-    render::ensureThumbnail(m_source.docId, m_source.pageIndex, true);
+    const QByteArray merged = rm::mergePage(m_disk, m_bytes, disk);
+    m_disk = disk;
+    m_dirty = merged != disk;
+    // undoing to an earlier snapshot would also undo the other side's edits
+    m_undo.clear();
+    m_redo.clear();
+    setProp("undoAvailable", false);
+    setProp("redoAvailable", false);
+    m_bytes = merged;
+    reloadSceneFromBytes();
+    dropMissingFromSelection();
+    if (m_dirty && m_saveTimer)
+        m_saveTimer->start();
 }
 
-void SceneController::restoreBytes(const QByteArray &bytes)
+// drop selected items that no longer exist
+void SceneController::dropMissingFromSelection()
 {
-    m_bytes = bytes;
-    reloadSceneFromBytes();
-    // drop selected items that no longer exist
     QSet<CrdtId> alive;
     for (const rm::Stroke *s : strokesOf(m_selected))
         alive.insert(s->itemId);
@@ -271,6 +281,33 @@ void SceneController::restoreBytes(const QByteArray &bytes)
     if (changed)
         Q_EMIT selectionCleared();
     emitSelection(false);
+}
+
+void SceneController::flushSave()
+{
+    if (!m_dirty || !m_source.valid || m_source.rmPath.isEmpty())
+        return;
+    adoptDiskChanges(); // never write over something that arrived meanwhile
+    if (!m_dirty)
+        return;
+    m_dirty = false;
+    QSaveFile f(m_source.rmPath);
+    if (!f.open(QIODevice::WriteOnly) || f.write(m_bytes) != m_bytes.size() || !f.commit()) {
+        qCWarning(lcEdit) << "cannot save" << m_source.rmPath << f.errorString();
+        m_dirty = true;
+        return;
+    }
+    m_disk = m_bytes;
+    qCInfo(lcEdit) << "saved" << m_source.rmPath << m_bytes.size() << "bytes";
+    backend::LibraryStore::instance()->touchDocument(m_source.docId);
+    render::ensureThumbnail(m_source.docId, m_source.pageIndex, true);
+}
+
+void SceneController::restoreBytes(const QByteArray &bytes)
+{
+    m_bytes = bytes;
+    reloadSceneFromBytes();
+    dropMissingFromSelection();
     m_dirty = true;
     if (m_saveTimer)
         m_saveTimer->start();
