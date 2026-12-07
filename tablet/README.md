@@ -160,6 +160,32 @@ It refuses to install without a backup. It makes your own certificate authority,
 whose private key stays on your computer in `~/.config/reMarkablyLocal-proxy`. The tablet then has to be
 paired with your server. What happens to its documents at that moment is not known yet, so back up first.
 
+### Live sync
+Seen on the tablet with reMarkable's cloud (OS 3.29.1, 2026-12-07): edits from the desktop app appear in an open
+notebook after a few seconds, but what you write on the tablet is sent only once you close the notebook. Moving
+to your own server is not expected to change that, since the tablet runs the same software.
+
+Not known yet: whether xochitl saves the page to disk while the notebook stays open. If it does, a small helper
+could send it; if not, xochitl has to be made to save. A quick search of its QML and class declarations found
+no ready-made "save" or "sync now" call.
+
+### Moving the tablet over: checklist
+Nothing here has been done on a tablet. Stop at the first step that fails.
+
+1. Back up, and check that a copy of the backup opens.
+2. Turn off updates (section 4).
+3. Run the server and give it an HTTPS name (a Cloudflare tunnel): the desktop app needs HTTPS to pair.
+4. Fill the server from a **copy** of the library (`import`), pair the desktop app, and check that it syncs.
+5. Install the proxy without `--persist`, pair the tablet, and approve its code on the server.
+6. Test: pairing and token refresh, a full sync, edits both ways, notifications, time machine and restore, and
+   that nothing reaches reMarkable. Note whether it uses `/sync/v3` or `/gentree`.
+7. Only then `--persist`.
+
+Only sync, sign-in and version history are replaced. **With reMarkable's hosts redirected or blocked, expect
+screen share, handwriting conversion, email, integrations and search to stop working** until our server has them.
+`proxy.sh revert`, or a reboot after an install without `--persist`, undoes the redirect. Pairing with your server probably replaces the tablet's reMarkable
+login, which neither of those restores: expect to pair it with reMarkable again.
+
 ### The seams
 See [docs/cloud-endpoints.md](docs/cloud-endpoints.md). We took the host seam. In short:
 - **D-Bus seam (preferred):** xochitl never talks to the sync API; it calls the `rm-sync` daemon over the system bus,

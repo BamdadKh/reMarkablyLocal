@@ -65,7 +65,11 @@ how it merges them, is up to the tablet.
 
 Live changes were checked with a program standing in for the tablet and your own server on one computer: its
 changes reached the open notebook in about 0.1 s, and typing in the app was announced to it within 0.5 s.
-**Not checked with a tablet, or timed through reMarkable's cloud.**
+
+With a real tablet and reMarkable's cloud (OS 3.29.1, 2026-12-07), both with the same notebook open:
+- app to tablet: shows on the tablet after a few seconds,
+- tablet to app: **only after the notebook is closed on the tablet.** The app takes it in once the tablet has
+  sent it; making the tablet send sooner is open (see [../tablet/](../tablet/README.md#6-replacing-the-cloud)).
 
 ## Your own server
 
