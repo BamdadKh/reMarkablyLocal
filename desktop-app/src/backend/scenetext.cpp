@@ -139,7 +139,7 @@ void SceneController::updateTextState()
             ++idx;
         }
         setProp("textSelectionStyles", seen ? common : 0);
-        setProp("textStyles", seen ? common : 0);
+        setProp("textStyles", sa == sb && m_typingStyle >= 0 ? m_typingStyle : seen ? common : 0);
     }
     QRectF sel;
     for (const QRectF &r : render::textSelectionRects(t, m_anchor, m_cursor))
@@ -163,8 +163,22 @@ void SceneController::updateTextState()
     Q_EMIT caretChanged();
 }
 
+int SceneController::styleBeforeCaret(int index) const
+{
+    int idx = 0;
+    for (const rm::Paragraph &p : m_scene.text.paragraphs) {
+        for (int ch = 0; ch < p.text.size(); ++ch, ++idx)
+            if (idx == index - 1)
+                return ch < p.charFlags.size() ? int(p.charFlags[ch]) & 3 : 0;
+        ++idx; // the newline
+    }
+    return 0;
+}
+
 void SceneController::setTextCursor(int cursor, int anchor, bool keepWantedX)
 {
+    if (cursor != m_cursor || anchor != m_anchor)
+        m_typingStyle = -1;
     if (composing()) { // the caret moved under the composition (click, arrow): give it up
         m_preedit.clear();
         QGuiApplication::inputMethod()->reset();
@@ -305,10 +319,32 @@ void SceneController::replaceSelection(const QString &str, bool coalesce)
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n")).replace(QLatin1Char('\r'), QLatin1Char('\n'));
     const int author = m_scene.author();
     const CrdtId first{quint8(author), rm::nextCounter(m_bytes, author)};
+    const int typing = text.isEmpty() ? -1 : m_typingStyle;
+    const int inherited = styleBeforeCaret(a);
     const bool ok = editText([&](rm::TextModel &m) {
         if (b > a)
             m.erase(a, b);
         m.insertText(a, text, first);
+        if (typing < 0)
+            return;
+        // format marks around the new text: its own style, then back to what surrounded it
+        quint64 counter = first.part2 + quint64(text.size());
+        auto markAt = [&](int live, quint32 code) {
+            rm::TextChar mark;
+            mark.id = CrdtId{first.part1, counter++};
+            mark.isFormat = true;
+            mark.format = code;
+            m.chars.insert(live == 0 ? 0 : m.rawIndexOfLive(live - 1) + 1, mark);
+        };
+        const int end = a + int(text.size());
+        for (int bit = 1; bit <= 2; ++bit) {
+            if ((typing & bit) == (inherited & bit))
+                continue;
+            const quint32 on = bit == 1 ? 1 : 3, off = bit == 1 ? 2 : 4;
+            if (end < m.liveCount())
+                markAt(end, (inherited & bit) ? on : off);
+            markAt(a, (typing & bit) ? on : off);
+        }
     }, text.isEmpty() ? QStringLiteral("delete text") : QStringLiteral("type"), coalesce && text.size() == 1 && a == b);
     if (ok) {
         const int pos = a + int(text.size());
@@ -586,8 +622,13 @@ void SceneController::setTextStyle(int style)
     if (bit != 1 && bit != 2)
         return;
     const int a = std::min(m_cursor, m_anchor), b = std::max(m_cursor, m_anchor);
-    if (a == b)
+    if (a == b) { // nothing selected: toggle for what gets typed next
+        if (!canEditText())
+            return;
+        m_typingStyle = (m_typingStyle >= 0 ? m_typingStyle : styleBeforeCaret(a)) ^ bit;
+        updateTextState();
         return;
+    }
     bool allOn = true, afterOn = false;
     {
         int idx = 0;

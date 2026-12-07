@@ -629,6 +629,8 @@ private:
     bool m_textActive = false, m_cursorVisible = true;
     int m_pendingKey = 0, m_pendingMods = 0;
     QString m_pendingText;
+    int styleBeforeCaret(int index) const;  // bold/italic bits of the character before index
+    int m_typingStyle = -1;                 // bits chosen with nothing selected, for the next text typed
     QString m_preedit;
     int m_preeditCursor = 0;
     QByteArray m_bytes;                 // current content of the page's .rm file (v6 only is editable)
