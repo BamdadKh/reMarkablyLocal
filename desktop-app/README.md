@@ -71,6 +71,10 @@ With a real tablet and reMarkable's cloud (OS 3.29.1, 2026-12-07), both with the
 - tablet to app: **only after the notebook is closed on the tablet.** The app takes it in once the tablet has
   sent it; making the tablet send sooner is open (see [../tablet/](../tablet/README.md#6-replacing-the-cloud)).
 
+With your own server (same day): app and tablet edits reach each other; tablet to app took about 18 seconds with
+the notebook open and a helper asking it to sync. Edits arriving in the app leave the view where it is, and
+version history shows the open page at once while older versions load.
+
 ## Your own server
 
 `reMarkablyLocal.exe --server <host>` saves the address of a [server](../server/README.md) and

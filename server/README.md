@@ -3,9 +3,8 @@
 Replaces reMarkable's sync and sign-in with your own machine, and keeps every earlier version of your
 library. Needs Node 24 or newer; no packages.
 
-Status: the desktop app pairs, syncs and receives pushed changes, locally and through a Cloudflare
-tunnel (tried with made-up notes; large files are slow when the server's own upload is slow). **Nothing
-has been tried with a tablet.** On networks that block UDP, add `--protocol http2`
+Status: the desktop app and a tablet (OS 3.29.1) have paired, synced and seen each other's changes through a
+Cloudflare tunnel (2026-12-07); large files are slow when the server's own upload is slow. On networks that block UDP, add `--protocol http2`
 to the `cloudflared tunnel run` command.
 
 ## Run
@@ -15,6 +14,8 @@ All commands are run in this folder.
 ```powershell
 node src/main.ts serve
 ```
+
+Nothing starts the server or the tunnel by itself yet: after a restart of the computer, run both again.
 
 The first run creates `~/reMarkablyLocal-server/` (change with `RML_DATA`) holding `config.json`, the
 signing secret, the database and every file. **Back that folder up, and never commit it.**
@@ -103,12 +104,16 @@ differ get a "(conflict)" copy.
 
 ## Tablet
 
-[The proxy](../tablet/README.md#6-replacing-the-cloud) points a tablet at this server. Not tried on a tablet yet.
+[The proxy](../tablet/README.md#6-replacing-the-cloud) points a tablet at this server. Read the warning there about
+the tablet unpairing itself.
 
 ## Not done yet
 
+- A web site. Pairing is command line only for now; later the server should serve its own site (the library
+  as in the app, plus pairing and other extras), after mapping the pages of reMarkable's site.
 - Types are not checked: Node strips them without checking.
-- Checking sign-in and sync against a real tablet. The replies to `check-files` and `missing` are inferred
-  from its programs, and `/gentree/v1` is missing.
+- Starting the server and tunnel when the computer starts.
+- The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is
+  missing (the tablet did not need it).
 - Screen share, handwriting conversion, email, integrations, search. Requests for them are logged
   as `not implemented`.

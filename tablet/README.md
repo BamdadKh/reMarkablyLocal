@@ -81,7 +81,8 @@ fonts and icons that the surrounding screen already uses.
 
 Debugging: xochitl's log handler **drops QML `console.log/warn`**. To prove code ran, write a file:
 `QML_XHR_ALLOW_FILE_WRITE=1` is set, so `var x=new XMLHttpRequest(); x.open("PUT","file:///tmp/x"); x.send("hi")` works.
-The shipped `overrides/.../qtgui/qml/MainWindow.qml` probe does this (writes `/tmp/localremarkable-probe`). Delete it when you no longer need it.
+`reconstructed/patches/examples/` has demonstration patches, including such a probe; they are not built
+unless moved up into `patches/`.
 Logs: `ssh rm 'journalctl -u xochitl -b | grep qrc_override'` should say `registered … ok`.
 Verified on the tablet 2026-12-06.
 
@@ -133,8 +134,16 @@ Our server is in [../server/](../server/README.md). A small program on the table
 answers reMarkable's names and forwards to your server; the install script also blocks the telemetry, retail,
 MDM and update names.
 
-**Never tried on a tablet.** It has been tested on a computer against our server, and its install script
-against a pretend tablet folder. Whether the tablet accepts the certificate, pairs and syncs is unknown.
+Tried on the tablet (OS 3.29.1, 2026-12-07), installed without `--persist`: it accepted the certificate, paired
+and synced both ways with `/sync/v3`, with its 98 items intact. It insists on a checksum header on every sync
+reply, which our server sends.
+
+**The tablet unpairs itself if it ever reaches reMarkable while paired with your server:** reMarkable refuses
+your server's login with "401" and the tablet throws the login away. It then neither sends nor receives, with no
+clear message. This happened when an earlier install script removed the redirects for a moment with the
+interface running. The script now stops the interface first; that fix has been run on a pretend tablet only.
+A reboot (without `--persist`) or an OS update removes the redirects too. To recover: install again if the
+redirects are gone (`status` shows them), then pair the tablet again.
 
 Build it in WSL (needs rustup with the `aarch64-unknown-linux-gnu` target, and zig):
 
@@ -142,7 +151,7 @@ Build it in WSL (needs rustup with the `aarch64-unknown-linux-gnu` target, and z
 wsl -- bash tablet/proxy/build.sh
 ```
 
-Install, with your server's address. Without `--persist` a reboot undoes it:
+Install, with your server's address. Without `--persist` a reboot undoes it, and unpairs the tablet:
 
 ```powershell
 wsl -- bash tablet/deploy/proxy.sh install --server https://sync.example.com
@@ -158,19 +167,24 @@ wsl -- bash tablet/deploy/proxy.sh revert
 
 It refuses to install without a backup. It makes your own certificate authority, limited to reMarkable's names,
 whose private key stays on your computer in `~/.config/reMarkablyLocal-proxy`. The tablet then has to be
-paired with your server. What happens to its documents at that moment is not known yet, so back up first.
+paired with your server. Its documents stayed and merged without conflicts when tried, but back up first.
 
 ### Live sync
-Seen on the tablet with reMarkable's cloud (OS 3.29.1, 2026-12-07): edits from the desktop app appear in an open
-notebook after a few seconds, but what you write on the tablet is sent only once you close the notebook. Moving
-to your own server is not expected to change that, since the tablet runs the same software.
+Left alone (OS 3.29.1), the tablet sends what you write only once the notebook is closed, and it writes a page to
+disk about 10 seconds or more after the pen lifts. Two changes get it sent while the notebook stays open:
 
-Not known yet: whether xochitl saves the page to disk while the notebook stays open. If it does, a small helper
-could send it; if not, xochitl has to be made to save. A quick search of its QML and class declarations found
-no ready-made "save" or "sync now" call.
+- `reconstructed/patches/DocumentView.patch` has the interface write queued ink every 2 seconds
+  (install with `deploy/deploy-ui.sh`, section 3).
+- The proxy, started with `--sync-on-save` (the install script does this), asks `rm-sync` to sync when a page
+  is saved. Asking it over D-Bus uploaded an open notebook, about a second after the save.
+
+So expect a few seconds, not instant. Edits from the desktop app show in an open notebook after a few seconds.
+**Both changes together are not confirmed on the tablet yet:** they were installed just as it unpaired itself.
+Time a stroke after the next pairing. Before them it took about 18 seconds from tablet to app.
 
 ### Moving the tablet over: checklist
-Nothing here has been done on a tablet. Stop at the first step that fails.
+Done up to step 5 on 2026-12-07; of step 6, pairing, sync both ways and version history work. Stop at the first
+step that fails.
 
 1. Back up, and check that a copy of the backup opens.
 2. Turn off updates (section 4).
@@ -183,8 +197,8 @@ Nothing here has been done on a tablet. Stop at the first step that fails.
 
 Only sync, sign-in and version history are replaced. **With reMarkable's hosts redirected or blocked, expect
 screen share, handwriting conversion, email, integrations and search to stop working** until our server has them.
-`proxy.sh revert`, or a reboot after an install without `--persist`, undoes the redirect. Pairing with your server probably replaces the tablet's reMarkable
-login, which neither of those restores: expect to pair it with reMarkable again.
+`proxy.sh revert`, or a reboot after an install without `--persist`, undoes the redirect. Pairing with your server
+replaces the tablet's reMarkable login, which neither of those restores: pair it with reMarkable again.
 
 ### The seams
 See [docs/cloud-endpoints.md](docs/cloud-endpoints.md). We took the host seam. In short:

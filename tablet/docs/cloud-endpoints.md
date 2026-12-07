@@ -72,6 +72,19 @@ Environment override: `RM_USER_AUTH_BASEPATH`.
 - The rm-sync program contains the message "Gentree is not in production", which suggests `/sync/v3` is used.
   Not proof; our server has no gentree.
 
+## Seen on the tablet against our server (OS 3.29.1, 2026-12-07)
+
+- It uses `/sync/v3` and `/sync/v4/root` (schema `hashOfHashesV3`); gentree was not needed.
+- rm-sync refuses a sync reply without `x-goog-hash: crc32c=<base64>`.
+- The host for user tokens comes from discovery. Without the redirect that is
+  `webapp-prod.cloud.remarkable.engineering`; a "401" from `/token/json/2/user/new` makes xochitl log out and
+  discard the device token.
+- rm-sync gets its login from xochitl. Without one it logs "No user id set, aborting sync execute".
+- "Sync everything": `busctl --system call no.remarkable.sync /Synchronizer no.remarkable.sync.Synchronizer
+  execute '(asasasb)' 0 0 0 false`.
+- xochitl writes a page 10 s or more after the pen lifts; `sceneController.requestDeferredCompleted()` writes it
+  at once.
+
 ## The seams (where to cut)
 
 1. **D-Bus seam, the cleanest.** xochitl never talks to the sync API itself. It calls the `rm-sync` daemon over
