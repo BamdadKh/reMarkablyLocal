@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import { loadConfig } from '../src/config.ts';
-import { createServer } from '../src/server.ts';
+import { crc32c, createServer } from '../src/server.ts';
 import { buildIndex, sha256 } from '../src/storage.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rml-test-'));
@@ -114,7 +114,11 @@ describe('sync', () => {
     assert.equal((await message).message.attributes.event, 'SyncComplete');
     assert.equal((await setRoot(two, root.hash, 0)).status, 412, 'stale generation');
 
-    const current: any = await (await call('GET', '/sync/v4/root', two)).json();
+    const rootReply = await call('GET', '/sync/v4/root', two);
+    // the tablet refuses a sync reply without a checksum of its body
+    const rootBody = Buffer.from(await rootReply.arrayBuffer());
+    assert.equal(rootReply.headers.get('x-goog-hash'), `crc32c=${crc32c(rootBody)}`);
+    const current: any = JSON.parse(rootBody.toString());
     assert.deepEqual(current, { hash: root.hash, generation: published.generation, schemaVersion: 3 });
     const download = await call('GET', `/sync/v3/files/${fileEntry.hash}`, two);
     assert.equal(Buffer.from(await download.arrayBuffer()).toString(), file.toString());

@@ -68,6 +68,8 @@ function send(res: ServerResponse, status: number, body: unknown = '', type?: st
     'Content-Type': type ?? (Buffer.isBuffer(body) ? 'application/octet-stream'
       : typeof body === 'string' ? 'text/plain; charset=utf-8' : 'application/json'),
     'Content-Length': data.length,
+    // the tablet refuses a sync reply (the root, a file) that comes without a checksum
+    'x-goog-hash': `crc32c=${crc32c(data)}`,
   });
   res.end(data);
 }
@@ -210,7 +212,6 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       user();
       if (!storage.has(blob)) return send(res, 404, { message: 'not found' });
       const data = storage.get(blob);
-      res.setHeader('x-goog-hash', `crc32c=${crc32c(data)}`);
       return send(res, 200, data);
     }
     if (blob && method === 'PUT') {
