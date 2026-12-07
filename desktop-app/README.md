@@ -1,0 +1,48 @@
+# Desktop app
+
+A rebuild of the reMarkable desktop app 3.29.0. The interface (QML, icons, fonts, templates) comes from
+your installed copy of the official app; the C++ behind it is written here. Setup and build instructions
+are in the [top-level README](../README.md).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/backend/` | Our implementations: login, cloud sync, library, rendering, editing, search, export |
+| `src/stubs/`, `tools/gen_stubs.js` | Placeholders generated for every class that has no implementation yet |
+| `tools/setup.js` | Extracts `resources/` and `reference/` from your installed app (both git-ignored) |
+| `tools/rcc_extract.js`, `tools/moc_extract.js` | Extract embedded Qt resources and class metadata from a Windows binary |
+| `tools/mock_sync_server.js` | Local stand-in for the sync service, for testing |
+| `tools/ghidra/`, `tools/group_by_source.js` | Optional: decompile and group the result by original source file |
+| `docs/cloud-endpoints.md` | Hosts, API paths and sync design of the official app |
+
+To replace a placeholder with a real class, add its name to `RM_STUB_EXCLUDE` in `CMakeLists.txt`, put the
+code in `src/backend/` and register it in `src/main.cpp`.
+
+## Status
+
+Works:
+- login and two-way sync with the reMarkable cloud (or a server you point it at),
+- library: folders, favourites, tags, trash, PDF/EPUB import, password-protected PDFs,
+- notebooks, PDFs and EPUBs: viewing, selection editing, typed text, images, layers, links,
+- search inside a document (typed, PDF and EPUB text, not handwriting),
+- export to PDF, PNG, SVG and bundle.
+
+Not working:
+- handwriting conversion (the service rejects our requests),
+- screen share,
+- device recovery (deliberately left out),
+- there is no pen drawing, as in the official desktop app.
+
+## Testing
+
+| Environment variable | Effect |
+|---|---|
+| `QT_QPA_PLATFORM=offscreen` | Run without a window (copy `qoffscreen.dll` into `platforms/`) |
+| `RM_LIBRARY_DIR=<dir>` | Use another library folder; sync is off unless `RM_CLOUD_HOST` is also set |
+| `RM_CLOUD_HOST=<host>` | Use another server, e.g. `http://127.0.0.1:8099` |
+| `RM_SCREENSHOT=<file.png>`, `RM_SCREENSHOT_MS` | Save the window and quit |
+| `RM_RENDER_PAGES="<docId>:<page>:<out.png>:<width>"` | Render pages to images |
+| `RM_TEST_JS="<js>;;<js>"` | Run steps inside the interface |
+
+Test against a **copy** of a library, never the original.
