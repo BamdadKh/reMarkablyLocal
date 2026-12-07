@@ -407,7 +407,7 @@ void SceneController::keyAction(const ::SceneKeyHandlerAction &action, int flags
     case T::Cut: cutSelectedText(); break;
     case T::Paste: case T::PasteAndMatchStyle: {
         Clipboard cb;
-        replaceSelection(cb.textString(), false);
+        pasteText(cb.text(), 0, 0);
         break;
     }
     case T::BoldStyle: setTextStyle(1); break;
@@ -444,7 +444,10 @@ void SceneController::replaceText(const QString &text, int start, int length) { 
 void SceneController::pasteText(const QVariant &content, int pasteMode, int mergeAction)
 {
     Q_UNUSED(pasteMode) Q_UNUSED(mergeAction)
-    replaceSelection(content.toString(), false);
+    if (content.metaType().id() == QMetaType::QImage)
+        insertImageAsSceneItem(content.value<QImage>());
+    else
+        replaceSelection(content.toString(), false);
 }
 void SceneController::pasteClipboardContent(const QVariant &content, int pasteMode, int mergeAction) { pasteText(content, pasteMode, mergeAction); }
 void SceneController::pasteClipboardContent(const QVariant &content, int pasteMode) { pasteText(content, pasteMode, 0); }

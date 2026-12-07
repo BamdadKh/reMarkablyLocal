@@ -57,6 +57,25 @@ set(RM_RESOURCE_ABS "")
 foreach(f IN LISTS RM_RESOURCE_FILES)
     list(APPEND RM_RESOURCE_ABS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${f})
 endforeach()
+# The one change to the original interface: it refuses to paste PDF pages into another document, which
+# our backend can do. A patched copy is built in its place; resources/ itself stays as extracted.
+set(RM_PATCHED qml/client/desktop/document/PageOverview.qml)
+set(RM_ANCHOR "readonly property bool movingPDFPages: {")
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/resources/${RM_PATCHED} RM_QML)
+string(FIND "${RM_QML}" "${RM_ANCHOR}" RM_AT)
+if(RM_AT EQUAL -1)
+    message(FATAL_ERROR "${RM_PATCHED} changed: the PDF paste patch no longer applies")
+endif()
+string(REPLACE "${RM_ANCHOR}"
+       "readonly property bool movingPDFPages: false
+    readonly property bool unusedMovingPDFPages: {"
+       RM_QML "${RM_QML}")
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/patched/${RM_PATCHED} CONTENT "@RM_QML@" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${RM_PATCHED})
+list(REMOVE_ITEM RM_RESOURCE_ABS ${CMAKE_CURRENT_SOURCE_DIR}/resources/${RM_PATCHED})
+list(APPEND RM_RESOURCE_ABS ${CMAKE_CURRENT_BINARY_DIR}/patched/${RM_PATCHED})
+set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/patched/${RM_PATCHED}
+                            PROPERTIES QT_RESOURCE_ALIAS ${RM_PATCHED})
 qt_add_resources(reMarkablyLocal original_resources
     PREFIX "/"
     BASE ${CMAKE_CURRENT_SOURCE_DIR}/resources

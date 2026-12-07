@@ -418,13 +418,13 @@ public Q_SLOTS:
 public Q_SLOTS:
     void addSelectionRect(const QRect &rect, int selectionMode);
 public Q_SLOTS:
-    bool selectImageAtPoint(const QPointF &scenePosition, int layer) { rmstub::trace("SceneController::selectImageAtPoint"); return bool{}; }
+    bool selectImageAtPoint(const QPointF &scenePosition, int layer);
 public Q_SLOTS:
     void clearLines() { rmstub::trace("SceneController::clearLines"); }
 public Q_SLOTS:
     ::SceneLink linkAt(const QPointF &scenePosition);
 public Q_SLOTS:
-    void pasteClipboardContentAsFloatingSceneImage(const QVariant &content, const QPointF &scenePosition) { rmstub::trace("SceneController::pasteClipboardContentAsFloatingSceneImage"); }
+    void pasteClipboardContentAsFloatingSceneImage(const QVariant &content, const QPointF &scenePosition);
 public Q_SLOTS:
     void insertImageFileAsSceneItem(const QUrl &fileUrl, const QPointF &scenePosition);
 public Q_SLOTS:

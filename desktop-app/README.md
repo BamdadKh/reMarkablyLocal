@@ -24,10 +24,10 @@ code in `src/backend/` and register it in `src/main.cpp`.
 Works:
 - login and two-way sync with the reMarkable cloud (or a server you point it at),
 - library: folders, favourites, tags, trash, PDF/EPUB import, password-protected PDFs,
-- notebooks, PDFs and EPUBs: viewing (images included), selection editing, typed text (input methods included),
-  layers, links,
-- page overview: select, add, duplicate, cut, copy, paste, delete and tag pages. As in the original, PDF pages
-  cannot be pasted into a different document,
+- notebooks, PDFs and EPUBs: viewing, selection editing, typed text (input methods included), layers, links,
+- images in notes: paste one from the clipboard, click it to select, move, resize, copy or delete it,
+- page overview: select, add, duplicate, cut, copy, paste, delete and tag pages. PDF pages can be pasted into
+  another notebook or PDF, which the original does not allow (not into an EPUB),
 - interface language: English, German, Spanish or French,
 - search inside a document (typed, PDF and EPUB text, not handwriting),
 - export to PDF, PNG, SVG and bundle,
@@ -38,11 +38,10 @@ Works:
 
 Copying PDF pages between documents uses `pdfium.dll` from the official app (`RM_PDFIUM_DLL` overrides).
 
-Not working:
-- handwriting conversion (the service rejects our requests; the official desktop app does not offer it
-  without a subscription either),
-- pasting an image into a note, and selecting an image by itself,
-- there is no pen drawing, as in the official desktop app.
+Not there yet:
+- handwriting conversion: reMarkable's service rejects our requests. We will not pursue that; our own server
+  will do the conversion,
+- pen drawing: the official desktop app has none; we plan to add it.
 
 ## Your own server
 

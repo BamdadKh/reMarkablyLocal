@@ -1,5 +1,6 @@
 // Real Clipboard global: holds copied scene items (see SceneController::cloneSelectedItems) and text.
 #pragma once
+#include <QImage>
 #include <QObject>
 #include <QVariant>
 
@@ -24,11 +25,12 @@ public:
     QVariant items() const { return m_items; }
     void setItems(const QVariant &v);
     bool hasText() const;
-    QVariant text() const { return textString(); }
+    QVariant text() const; // a QImage when a picture, and no text, was copied
     void setText(const QVariant &v) { setTextFromString(v.toString()); }
     int lastCopiedType() const { return m_last; }
     void setLastCopiedType(int v);
     bool imagePastingEnabled() const { return m_images; }
+    QImage image() const; // null unless a picture is what can be pasted
     void setImagePastingEnabled(bool v);
 public Q_SLOTS:
     void systemClipboardDataChanged();

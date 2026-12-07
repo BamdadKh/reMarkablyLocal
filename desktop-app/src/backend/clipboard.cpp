@@ -19,8 +19,19 @@ void Clipboard::setItems(const QVariant &v)
 
 bool Clipboard::hasText() const
 {
+    return !textString().isEmpty() || !image().isNull();
+}
+
+QImage Clipboard::image() const
+{
     auto *cb = QGuiApplication::clipboard();
-    return cb && !cb->text().isEmpty();
+    return m_images && cb && cb->text().isEmpty() ? cb->image() : QImage();
+}
+
+QVariant Clipboard::text() const
+{
+    const QImage picture = image();
+    return picture.isNull() ? QVariant(textString()) : QVariant::fromValue(picture);
 }
 
 QString Clipboard::textString() const

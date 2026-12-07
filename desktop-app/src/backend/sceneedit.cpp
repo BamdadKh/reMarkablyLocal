@@ -102,6 +102,7 @@ void SceneController::emitSelection(bool resetHandler)
     Q_EMIT caretChanged(); // repaint: selected strokes are shown by the selection preview
     setProp("selectionItemCount", int(m_selected.size()));
     setProp("selectionContainsStroke", !strokesOf(m_selected).isEmpty());
+    setProp("selectionContainsImage", !imagesOf(&m_selected).isEmpty());
     if (resetHandler)
         Q_EMIT areaSelected(currentLayer(), m_selected.isEmpty() ? QRectF() : selectionBounds());
 }
@@ -152,6 +153,26 @@ void SceneController::addSelectionRect(const QRect &rect, int selectionMode)
         m_selected = hit;
     }
     emitSelection(true);
+}
+
+bool SceneController::selectImageAtPoint(const QPointF &scenePosition, int layer)
+{
+    if (layer < 0 || layer >= m_scene.layers.size())
+        return false;
+    QSet<CrdtId> inLayer;
+    for (const rm::Item &i : m_scene.layers[layer]->items)
+        if (i.kind == rm::Item::ImageItem)
+            inLayer.insert(i.image.itemId);
+    CrdtId hit;
+    for (const rm::Image *i : imagesOf(&inLayer)) // the last one is drawn on top
+        if (i->bounds().contains(scenePosition))
+            hit = i->itemId;
+    if (hit.isNull())
+        return false;
+    m_selected = {hit};
+    // after the caller has switched to selection mode, or the interface ignores it
+    QMetaObject::invokeMethod(this, [this] { emitSelection(true); }, Qt::QueuedConnection);
+    return true;
 }
 
 void SceneController::clearSelectedItems()
@@ -489,6 +510,15 @@ void SceneController::insertImageFileAsSceneItem(const QUrl &fileUrl, const QPoi
 void SceneController::insertImageAsSceneItem(const QImage &image)
 {
     insertImage(image, m_source.paperRect().center());
+}
+
+void SceneController::pasteClipboardContentAsFloatingSceneImage(const QVariant &content, const QPointF &scenePosition)
+{
+    const QImage image = content.value<QImage>();
+    if (image.isNull())
+        return;
+    insertImage(image, scenePosition);
+    Q_EMIT imagePasted();
 }
 
 void SceneController::insertImage(const QImage &image, const QPointF &center)

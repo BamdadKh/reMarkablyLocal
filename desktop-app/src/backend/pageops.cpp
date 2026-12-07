@@ -222,7 +222,8 @@ QStringList LibraryStore::copyPages(const QString &srcId, const QList<int> &page
         }
     }
     // Between documents the PDF pages themselves go along: into the target's PDF, which a notebook
-    // gets for the purpose. An EPUB target cannot take them.
+    // gets for the purpose. An EPUB target cannot take them. If they cannot go, nothing does: a move
+    // deletes the originals afterwards.
     bool becomesPdf = false;
     if (srcId != dstId) {
         const EntryData *dst = entry(dstId);
@@ -254,8 +255,11 @@ QStringList LibraryStore::copyPages(const QString &srcId, const QList<int> &page
                 render::PdfCache::instance().forget(toPdf);
             }
         }
-        if (!carried)
+        if (!carried) {
+            if (!wanted.isEmpty())
+                return {};
             backgrounds.fill(-1);
+        }
     }
     QStringList newIds;
     const QString fromDir = filePath(srcId, QString());
