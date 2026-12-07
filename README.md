@@ -13,6 +13,7 @@ Paper Pro, and a server of your own. The long-term aim is to run both without re
 | [desktop-app/](desktop-app/) | A rebuild of the desktop app 3.29.0 (Qt/C++): its original interface on top of our own backend |
 | [tablet/](tablet/) | Extract, modify, redeploy and flash the tablet software (OS 3.29.1) |
 | [server/](server/) | Self-hosted sync and sign-in (TypeScript). Works with the desktop app; the tablet is not connected to it yet |
+| `tools/watch-updates.js` | Reports new reMarkable releases and what changed in the official app |
 
 ## Quick start: desktop app (Windows)
 
