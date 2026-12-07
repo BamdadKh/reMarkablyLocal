@@ -118,7 +118,9 @@ Restoring an original slot image: `firmware/root_{a,b}.img.gz` are byte-exact du
 
 ## 6. Replacing the cloud (next phase)
 
-See [docs/cloud-endpoints.md](docs/cloud-endpoints.md). In short:
+See [docs/cloud-endpoints.md](docs/cloud-endpoints.md). Our server is in [../server/](../server/README.md);
+the tablet is not connected to it yet. The chosen route is the host seam: a small proxy on the tablet (Rust,
+not written yet) answers reMarkable's names and forwards to your server. In short:
 - **D-Bus seam (preferred):** xochitl never talks to the sync API; it calls the `rm-sync` daemon over the system bus,
   name `no.remarkable.sync`, whose introspection XML is embedded in the rm-sync binary (`Q_CLASSINFO` of its adaptor)
   (7 methods, 9 signals). A replacement daemon owning that name can sync the xochitl folder to any self-hosted store.

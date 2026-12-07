@@ -52,10 +52,12 @@ Not working:
 |---|---|
 | `QT_QPA_PLATFORM=offscreen` | Run without a window (copy `qoffscreen.dll` into `platforms/`) |
 | `RM_LIBRARY_DIR=<dir>` | Use another library folder; sync is off unless `RM_CLOUD_HOST` is also set |
-| `RM_CLOUD_HOST=<host>` | Use another server, e.g. `http://127.0.0.1:8099` |
+| `RM_CLOUD_HOST=<host>` | Use another server, e.g. `http://127.0.0.1:8099`, or a host name for HTTPS (see [../server/](../server/README.md)). Pairing needs HTTPS |
+| `RM_SETTINGS_DIR=<dir>` | Keep settings and the saved login in another folder |
 | `RM_SCREENSHOT=<file.png>`, `RM_SCREENSHOT_MS` | Save the window and quit |
 | `RM_RENDER_PAGES="<docId>:<page>:<out.png>:<width>"` | Render pages to images |
 | `RM_TEST_JS="<js>;;<js>"` | Run steps inside the interface |
 | `RM_RECOVER_EXE=<file>` | Stand-in for the recovery tool; use it for any test of that screen |
 
-Test against a **copy** of a library, never the original.
+Test against a **copy** of a library, never the original. Set `RM_SETTINGS_DIR` whenever you test against
+another server: a server that rejects your saved login makes the app delete it.

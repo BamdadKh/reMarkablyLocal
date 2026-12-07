@@ -59,10 +59,13 @@ The server listens only on this machine; the tunnel is the only way in.
 
 ## Desktop app
 
-Start it with `RM_CLOUD_HOST` set to your host name, then pair with a code from `code`.
+Start it with `RM_CLOUD_HOST` set to your host name, then pair with a code from `code`. There is no
+saved setting for the address yet. Pairing with your server replaces the app's reMarkable login.
 
 ## Not done yet
 
+- reMarkable's hosts are not blocked: that happens when the tablet moves over.
+- Types are not checked: Node strips them without checking.
 - The tablet: a Rust proxy on the device, then checking sign-in and sync against the real thing. The
   replies to `check-files` and `missing` are inferred from its programs, and `/gentree/v1` is missing.
 - Screen share, handwriting conversion, email, integrations, search. Requests for them are logged

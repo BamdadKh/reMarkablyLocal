@@ -1,7 +1,7 @@
 # reMarkablyLocal
 
-An open rebuild of the reMarkable desktop app, plus tools for modifying the software on a reMarkable
-Paper Pro. The long-term aim is to run both without reMarkable's cloud.
+An open rebuild of the reMarkable desktop app, tools for modifying the software on a reMarkable
+Paper Pro, and a server of your own. The long-term aim is to run both without reMarkable's cloud.
 
 > Not affiliated with, endorsed by or supported by reMarkable AS. "reMarkable" is their trademark.
 > **No reMarkable software is included in this repository.** The build extracts what it needs from the
@@ -12,6 +12,7 @@ Paper Pro. The long-term aim is to run both without reMarkable's cloud.
 |---|---|
 | [desktop-app/](desktop-app/) | A rebuild of the desktop app 3.29.0 (Qt/C++): its original interface on top of our own backend |
 | [tablet/](tablet/) | Extract, modify, redeploy and flash the tablet software (OS 3.29.1) |
+| [server/](server/) | Self-hosted sync and sign-in (TypeScript). Works with the desktop app; the tablet is not connected to it yet |
 
 ## Quick start: desktop app (Windows)
 
@@ -60,6 +61,10 @@ See [desktop-app/README.md](desktop-app/README.md) for what works, what doesn't,
 
 Read [tablet/README.md](tablet/README.md) first. It needs developer mode (which factory-resets the
 tablet) and can leave the device unusable if you are careless.
+
+## Quick start: server
+
+See [server/README.md](server/README.md). Until you point the app at it, the app uses reMarkable's cloud.
 
 ## License
 

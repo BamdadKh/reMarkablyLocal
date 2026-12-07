@@ -56,6 +56,20 @@ Environment override: `RM_USER_AUTH_BASEPATH`.
 
 **mdm-agent**: `/mdm/v1/instruction`, `/mdm/v1/instruction/status`, `/mdm/devices/v0/instruction`.
 
+## What the binaries show about redirecting (not tried on the tablet)
+
+- rm-sync has its hosts built in: `<tectonic claim>.tectonic.remarkable.com`, else
+  `internal.cloud.remarkable.com`. A hosts-file entry alone cannot reach a server under another name,
+  so something on the tablet has to accept TLS for these names and forward.
+- `user-authenticator-cli` uses OpenSSL (native-tls), so it should trust a certificate authority added
+  to the system store. It requests `/oauth/device/code`, `/oauth/token` and `/oauth/revoke` with
+  form-encoded bodies. The userauth module in rm-sync reads `XOFM_USERAUTH_BASE_PATH`.
+- `POST /sync/v3/check-files` sends `{"files": [hashes], "filename", "reason"}`. The reply field is
+  probably `missingFiles`; `/sync/v3/missing` probably answers `{"hashes": [...]}`.
+- The change notification event is `SyncComplete`.
+- Still unknown: whether this tablet uses `/sync/v3` or `/gentree/v1`, and what it does with local
+  files when a new server's tree differs.
+
 ## The seams (where to cut)
 
 1. **D-Bus seam, the cleanest.** xochitl never talks to the sync API itself. It calls the `rm-sync` daemon over
