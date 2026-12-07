@@ -415,7 +415,13 @@ public:
             opts.caretAnchor = sc->caretAnchor();
             opts.caretVisible = sc->caretVisible();
         }
-        render::paintScene(p, sc->scene(), opts);
+        if (sc->composing()) {
+            const rm::Scene composed = sc->composedScene(&opts.caret);
+            opts.caretAnchor = opts.caret;
+            render::paintScene(p, composed, opts);
+        } else {
+            render::paintScene(p, sc->scene(), opts);
+        }
     }
 
 private:
@@ -482,6 +488,11 @@ SceneView::SceneView(QObject *parent) : QQuickItem(qobject_cast<QQuickItem *>(pa
     m_props.insert(QStringLiteral("limitScrollingToPaper"), true);
     m_props.insert(QStringLiteral("tileSize"), QSize(1024, 1024));
     setFlag(QQuickItem::ItemAcceptsInputMethod, true);
+    connect(this, &SceneView::textModeEnabledChanged, this, [this] {
+        if (!textModeEnabled() && m_controller->composing())
+            m_controller->setPreedit(QString(), 0);
+        updateInputMethod(Qt::ImEnabled);
+    });
     m_worker = new ::DocumentWorker(this);
     m_keyHandler = new ::SceneKeyHandler(this);
     m_controller = new SceneController(this);
@@ -567,6 +578,7 @@ void SceneView::load()
     }
     m_tileManager->setFixedPageId(pid);
     m_tileManager->setViewportSize(size().toSize());
+    m_controller->setPreedit(QString(), 0);
     m_controller->load(src);
     const QRectF paper = src.paperRect();
     m_tileManager->setScrollLimit(paper, limitScrollingToPaper());
@@ -671,12 +683,22 @@ void SceneView::inputMethodEvent(QInputMethodEvent *event)
         event->ignore();
         return;
     }
-    // Only committed text is applied (the composition string is shown by the input method itself).
+    // Committed text goes into the page; the composition string is only drawn at the caret.
     if (!event->commitString().isEmpty() || event->replacementLength() > 0) {
-        const int pos = m_controller->caretIndex();
-        m_controller->replaceText(event->commitString(), pos + event->replacementStart(), event->replacementLength());
+        m_controller->setPreedit(QString(), 0);
+        const int pos = m_controller->caretIndex(), anchor = m_controller->caretAnchor();
+        if (event->replacementStart() == 0 && event->replacementLength() == 0)
+            m_controller->replaceText(event->commitString(), std::min(pos, anchor), std::abs(pos - anchor)); // over the selection
+        else
+            m_controller->replaceText(event->commitString(), pos + event->replacementStart(), event->replacementLength());
     }
+    int cursor = int(event->preeditString().size());
+    for (const QInputMethodEvent::Attribute &a : event->attributes())
+        if (a.type == QInputMethodEvent::Cursor)
+            cursor = a.start;
+    m_controller->setPreedit(event->preeditString(), cursor);
     event->accept();
+    updateInputMethod(Qt::ImCursorRectangle | Qt::ImCursorPosition | Qt::ImAnchorPosition | Qt::ImSurroundingText);
 }
 
 QVariant SceneView::inputMethodQuery(Qt::InputMethodQuery query) const

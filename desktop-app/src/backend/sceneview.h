@@ -585,6 +585,10 @@ public:
     bool caretVisible() const { return m_textActive && m_cursorVisible; }
     bool textActive() const { return m_textActive; }
     QString textContent() const;
+    // input-method composition: shown at the caret, never written to the page
+    void setPreedit(const QString &text, int cursor);
+    bool composing() const { return !m_preedit.isEmpty(); }
+    rm::Scene composedScene(int *caret) const; // the scene with the composition inserted
     // selection preview (selectionimage.cpp)
     static SceneController *forWorker(const QObject *worker);
     QImage renderSelection(const QRectF &sceneRect, double scale) const;
@@ -625,6 +629,8 @@ private:
     bool m_textActive = false, m_cursorVisible = true;
     int m_pendingKey = 0, m_pendingMods = 0;
     QString m_pendingText;
+    QString m_preedit;
+    int m_preeditCursor = 0;
     QByteArray m_bytes;                 // current content of the page's .rm file (v6 only is editable)
     QList<QByteArray> m_undo, m_redo;
     QSet<rm::CrdtId> m_selected;
@@ -797,6 +803,16 @@ public Q_SLOTS:
 public:
     Q_INVOKABLE ::SceneKeyHandlerAction processKey(int key, int modifiers, bool isAutoRepeat, const QString &text);
 public:
+    // test runs only (RM_TEST_JS): deliver an input-method event as the platform would
+    Q_INVOKABLE QString testCompose(const QString &preedit, const QString &commit)
+    {
+        if (qEnvironmentVariableIsEmpty("RM_TEST_JS"))
+            return QString();
+        QInputMethodEvent e(preedit, {});
+        e.setCommitString(commit);
+        inputMethodEvent(&e);
+        return controller()->property("rootDocumentLength").toString();
+    }
     Q_INVOKABLE QVariant inputMethodQuery(int property, const QVariant &argument) { rmstub::trace("SceneView::inputMethodQuery"); return QVariant{}; }
 
 Q_SIGNALS:

@@ -165,6 +165,10 @@ void SceneController::updateTextState()
 
 void SceneController::setTextCursor(int cursor, int anchor, bool keepWantedX)
 {
+    if (composing()) { // the caret moved under the composition (click, arrow): give it up
+        m_preedit.clear();
+        QGuiApplication::inputMethod()->reset();
+    }
     m_cursor = cursor;
     m_anchor = anchor;
     if (!keepWantedX)
@@ -641,8 +645,79 @@ void SceneController::toggleCheckboxByIndex(int index)
 
 QString SceneController::textContent() const { return fullText(m_scene.text); }
 
+void SceneController::setPreedit(const QString &text, int cursor)
+{
+    QString s = text;
+    s.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    cursor = qBound(0, cursor, int(s.size()));
+    if (s == m_preedit && cursor == m_preeditCursor)
+        return;
+    m_preedit = s;
+    m_preeditCursor = cursor;
+    if (!s.isEmpty()) {
+        m_textActive = true;
+        m_cursorVisible = true;
+    }
+    Q_EMIT caretChanged();
+}
+
+rm::Scene SceneController::composedScene(int *caret) const
+{
+    rm::Scene scene = m_scene;
+    int at = std::min(m_cursor, m_anchor);
+    rm::RootText &t = scene.text;
+    if (!t.present) { // the first characters typed on a page: where the writer would put them
+        const rm::TextModel defaults;
+        t.present = true;
+        t.pos = QPointF(defaults.x, defaults.y);
+        t.width = defaults.width;
+    }
+    if (t.paragraphs.isEmpty())
+        t.paragraphs.append(rm::Paragraph());
+    // a selection is replaced by what is being composed
+    int drop = std::abs(m_cursor - m_anchor);
+    int start = 0;
+    for (int i = 0; i < t.paragraphs.size(); ++i) {
+        rm::Paragraph &p = t.paragraphs[i];
+        const int len = int(p.text.size());
+        if (at <= start + len) {
+            const int off = at - start;
+            while (drop > 0) {
+                if (off < p.text.size()) {
+                    p.text.remove(off, 1);
+                    if (off < p.charIds.size()) p.charIds.removeAt(off);
+                    if (off < p.charFlags.size()) p.charFlags.removeAt(off);
+                } else if (i + 1 < t.paragraphs.size()) {
+                    const rm::Paragraph next = t.paragraphs.takeAt(i + 1);
+                    t.paragraphs[i].text += next.text;
+                    t.paragraphs[i].charIds += next.charIds;
+                    t.paragraphs[i].charFlags += next.charFlags;
+                } else {
+                    break;
+                }
+                --drop;
+            }
+            rm::Paragraph &q = t.paragraphs[i];
+            q.charIds.resize(q.text.size());
+            q.charFlags.resize(q.text.size());
+            for (int c = 0; c < m_preedit.size(); ++c) {
+                q.text.insert(off + c, m_preedit.at(c));
+                q.charIds.insert(off + c, CrdtId{255, ~quint64(c)});
+                q.charFlags.insert(off + c, quint8(4)); // underline, display only
+            }
+            break;
+        }
+        start += len + 1;
+    }
+    if (caret)
+        *caret = at + m_preeditCursor;
+    return scene;
+}
+
 QRectF SceneController::caretRect() const
 {
-    const render::TextCursorInfo ci = render::textCursorInfo(m_scene.text, m_cursor);
+    int caret = m_cursor;
+    const rm::Scene composed = composing() ? composedScene(&caret) : rm::Scene();
+    const render::TextCursorInfo ci = render::textCursorInfo(composing() ? composed.text : m_scene.text, caret);
     return QRectF(ci.pos.x(), ci.pos.y(), 3, ci.height);
 }

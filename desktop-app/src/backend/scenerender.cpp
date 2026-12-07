@@ -999,6 +999,7 @@ void layoutText(const rm::RootText &text, Fn &&perLine)
                     r.length = j - i;
                     if (f & 1) r.format.setFontWeight(QFont::Bold);
                     if (f & 2) r.format.setFontItalic(true);
+                    if (f & 4) r.format.setFontUnderline(true); // input-method composition
                     ranges.append(r);
                 }
                 i = j;
