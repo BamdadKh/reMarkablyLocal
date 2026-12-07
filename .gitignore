@@ -1,0 +1,70 @@
+# This repository holds only our own code and docs. Anything copied, extracted or decompiled from
+# reMarkable's software is generated on your machine and must never be committed.
+
+# --- reMarkable software and everything derived from it ---
+original/
+extracted/
+decompiled/
+/reference/
+desktop-app/resources/
+desktop-app/reference/
+desktop-app/app.ico
+tablet/firmware/
+tablet/rootfs/
+tablet/bin/
+tablet/qrc/
+tablet/src/
+tablet/moc/
+tablet/decompiled/
+tablet/decompiled-by-source/
+tablet/analysis/
+tablet/reconstructed/overrides/
+tablet/reconstructed/out/
+tablet/reconstructed/rm-sync/
+*.img
+*.img.gz
+*.rcc
+*.rmdoc
+
+# --- secrets and personal data ---
+credentials.json
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+.env
+.env.*
+*.xochitl/
+library/
+*.rm
+
+# --- local notes ---
+/docs/
+desktop-app/docs/RECONSTRUCTION.md
+tablet/docs/WORKLOG.md
+.claude/
+
+# --- build output and tools ---
+build/
+dist/
+toolchain/
+*.exe
+*.dll
+*.so
+*.o
+*.obj
+*.log
+__pycache__/
+*.pyc
+node_modules/
+
+# --- editors and OS ---
+.vs/
+.vscode/
+.idea/
+*.user
+*.swp
+*~
+Thumbs.db
+desktop.ini
+.DS_Store
