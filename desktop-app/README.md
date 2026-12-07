@@ -24,8 +24,11 @@ code in `src/backend/` and register it in `src/main.cpp`.
 Works:
 - login and two-way sync with the reMarkable cloud (or a server you point it at),
 - library: folders, favourites, tags, trash, PDF/EPUB import, password-protected PDFs,
-- notebooks, PDFs and EPUBs: viewing, selection editing, typed text (input methods included), images, layers, links,
-- moving and copying pages between documents; PDF pages keep their background,
+- notebooks, PDFs and EPUBs: viewing (images included), selection editing, typed text (input methods included),
+  layers, links,
+- page overview: select, add, duplicate, cut, copy, paste, delete and tag pages. As in the original, PDF pages
+  cannot be pasted into a different document,
+- interface language: English, German, Spanish or French,
 - search inside a document (typed, PDF and EPUB text, not handwriting),
 - export to PDF, PNG, SVG and bundle,
 - screen share: watch the tablet's screen live (uses the WebRTC library, `datachannel.dll`, from your installed
@@ -36,7 +39,9 @@ Works:
 Copying PDF pages between documents uses `pdfium.dll` from the official app (`RM_PDFIUM_DLL` overrides).
 
 Not working:
-- handwriting conversion (the service rejects our requests),
+- handwriting conversion (the service rejects our requests; the official desktop app does not offer it
+  without a subscription either),
+- pasting an image into a note, and selecting an image by itself,
 - there is no pen drawing, as in the official desktop app.
 
 ## Testing

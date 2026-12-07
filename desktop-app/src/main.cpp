@@ -41,6 +41,8 @@
 #include "selectionimage.h"
 #include "recognizer.h"
 #include "documentcontroller.h"
+#include "pageselection.h"
+#include "language.h"
 
 void registerStubTypes(const QSet<QString> &skip);
 
@@ -142,6 +144,7 @@ int main(int argc, char *argv[])
     qmlRegisterType<xofm::libs::recovery::DeviceRecovery>("xofm.libs.recovery", 1, 0, "DeviceRecovery");
     qmlRegisterType<xofm::libs::recovery::DeviceRecovery>("com.remarkable", 1, 0, "DeviceRecovery");
     qmlRegisterType<TriangleItem>("com.remarkable", 1, 0, "Triangle");
+    qmlRegisterType<PageSelection>("com.remarkable", 1, 0, "PageSelection");
     qmlRegisterType<DocumentCover>("com.remarkable", 1, 0, "DocumentCover");
     qmlRegisterType<DocumentSearchController>("com.remarkable", 1, 0, "DocumentSearchController");
     qmlRegisterType<PageSearchResultOverlayItem>("com.remarkable", 1, 0, "PageSearchResultOverlayItem");
@@ -226,6 +229,8 @@ int main(int argc, char *argv[])
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+    if (auto *language = engine.singletonInstance<xofm::libs::localization::LanguageSettings *>("com.remarkable", "LanguageSettings"))
+        QObject::connect(language, &xofm::libs::localization::LanguageSettings::languageCodeChanged, &engine, &QQmlEngine::retranslate);
     engine.load(QUrl(QStringLiteral("qrc:/qml/main.qml")));
 
     // Test hook: RM_TEST_LOGIN_CODE=<code> runs the pairing flow as if typed into the login page.
