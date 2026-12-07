@@ -21,6 +21,7 @@
 
 #include "documentcover.h"
 #include "documentsearch.h"
+#include "screenshare.h"
 #include "stubs.h"
 #include "authentication.h"
 #include "platformhelpers.h"

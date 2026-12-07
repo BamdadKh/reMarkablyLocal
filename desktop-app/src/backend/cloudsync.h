@@ -70,6 +70,8 @@ public:
     static QByteArray crc32cHeader(const QByteArray &data);
 
 Q_SIGNALS:
+    // a message from the notifications socket (screen share signaling arrives here)
+    void notification(const QJsonObject &message);
     void statusChanged(int status, const QString &detail);
     void progressChanged();
     void availabilityChanged();

@@ -26,11 +26,12 @@ Works:
 - library: folders, favourites, tags, trash, PDF/EPUB import, password-protected PDFs,
 - notebooks, PDFs and EPUBs: viewing, selection editing, typed text, images, layers, links,
 - search inside a document (typed, PDF and EPUB text, not handwriting),
-- export to PDF, PNG, SVG and bundle.
+- export to PDF, PNG, SVG and bundle,
+- screen share: watch the tablet's screen live (uses the WebRTC library, `datachannel.dll`, from your installed
+  official app; set `RM_DATACHANNEL_DLL` if it is elsewhere).
 
 Not working:
 - handwriting conversion (the service rejects our requests),
-- screen share,
 - device recovery (deliberately left out),
 - there is no pen drawing, as in the official desktop app.
 

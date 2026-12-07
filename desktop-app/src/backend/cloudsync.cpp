@@ -173,8 +173,12 @@ void CloudSync::ensureNotifications()
     if (!m_ws) {
         m_ws = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
         connect(m_ws, &QWebSocket::textMessageReceived, this, [this](const QString &msg) {
-            qCDebug(lcSync) << "notification" << msg.left(120);
-            requestSync(500);
+            const QJsonObject message = QJsonDocument::fromJson(msg.toUtf8()).object().value(QStringLiteral("message")).toObject();
+            const QString event = message.value(QStringLiteral("attributes")).toObject().value(QStringLiteral("event")).toString();
+            qCDebug(lcSync) << "notification" << event;
+            Q_EMIT notification(message);
+            if (!event.startsWith(QLatin1String("Screenshare")))
+                requestSync(500);
         });
         connect(m_ws, &QWebSocket::connected, this, [this] { m_wsFailures = 0; qCDebug(lcSync) << "notifications connected"; });
         connect(m_ws, &QWebSocket::disconnected, this, [this] { qCDebug(lcSync) << "notifications closed"; });

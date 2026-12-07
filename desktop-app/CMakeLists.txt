@@ -22,7 +22,7 @@ qt_standard_project_setup(REQUIRES 6.10)
 
 # Classes that have a real implementation in src/backend and must not be stubbed
 # (comma-separated, fully qualified as in reference/metaobjects.json).
-set(RM_STUB_EXCLUDE "Authentication,xofm::libs::user::UserInfo,PlatformHelpers,PlatformApp,ark::controls::ArkImageDataProvider,Entry,Document,Collection,QmlEntryWrapper,QmlDocumentWrapper,QmlCollectionWrapper,LibraryView,LibraryNavigator,LibrarySearch,xofm::libs::library::qml::LibraryFacade,xofm::libs::library::DocumentSelection,xofm::libs::library::LibraryController,xofm::libs::library::DocumentImporter,ThumbnailProvider,Settings,SettingsBase,xofm::libs::syncinterface::DocumentSyncInterface,xofm::libs::syncinterface::Checker,SceneView,SceneTileManager,SceneController,xofm::libs::library::DocumentController,xofm::libs::sceneview::SceneLayersModel,LinkProviderWrapper,DocumentCover,Clipboard,SceneLinkHandler,SelectionImage,Recognizer,RecognitionJob,DocumentSearchController,PageSearchResultOverlayItem,HandwritingLanguageModel")
+set(RM_STUB_EXCLUDE "Authentication,xofm::libs::user::UserInfo,PlatformHelpers,PlatformApp,ark::controls::ArkImageDataProvider,Entry,Document,Collection,QmlEntryWrapper,QmlDocumentWrapper,QmlCollectionWrapper,LibraryView,LibraryNavigator,LibrarySearch,xofm::libs::library::qml::LibraryFacade,xofm::libs::library::DocumentSelection,xofm::libs::library::LibraryController,xofm::libs::library::DocumentImporter,ThumbnailProvider,Settings,SettingsBase,xofm::libs::syncinterface::DocumentSyncInterface,xofm::libs::syncinterface::Checker,SceneView,SceneTileManager,SceneController,xofm::libs::library::DocumentController,xofm::libs::sceneview::SceneLayersModel,LinkProviderWrapper,DocumentCover,Clipboard,SceneLinkHandler,SelectionImage,Recognizer,RecognitionJob,DocumentSearchController,PageSearchResultOverlayItem,HandwritingLanguageModel,screenshare::ClientFacade,screenshare::Painter")
 
 find_program(NODE_EXECUTABLE node REQUIRED)
 set(STUB_DIR ${CMAKE_CURRENT_BINARY_DIR}/stubs)
@@ -64,7 +64,8 @@ qt_add_resources(LocalRemarkable original_resources
     BIG_RESOURCES)
 
 target_link_libraries(LocalRemarkable PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg Qt6::Network Qt6::Pdf Qt6::Xml Qt6::CorePrivate Qt6::WebSockets)
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg Qt6::Network Qt6::Pdf Qt6::Xml Qt6::CorePrivate Qt6::WebSockets
+    z) # screen share frames (static, from the MinGW toolchain)
 
 # Deploy Qt runtime next to the exe so it runs standalone.
 qt_generate_deploy_qml_app_script(
