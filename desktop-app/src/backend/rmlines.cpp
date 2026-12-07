@@ -1175,6 +1175,49 @@ void TextModel::erase(int liveStart, int liveEnd)
     }
 }
 
+// xochitl only accepts a bold/italic span whose end mark has the id right after its start mark, so the
+// marks of a style are never edited one by one: they are all replaced by one new pair per span.
+void TextModel::restyle(int bit, int liveStart, int liveEnd, bool on, quint8 author, quint64 &counter)
+{
+    const quint32 onCode = bit == 1 ? 1 : 3, offCode = onCode + 1;
+    QList<bool> flags;
+    bool state = false;
+    for (TextChar &c : chars) {
+        if (c.deleted)
+            continue;
+        if (!c.isFormat) {
+            flags.append(state);
+        } else if (c.format == onCode || c.format == offCode) {
+            state = c.format == onCode;
+            c.deleted = true;
+            c.isFormat = false;
+            c.format = 0;
+        }
+    }
+    for (int i = qMax(0, liveStart); i < liveEnd && i < flags.size(); ++i)
+        flags[i] = on;
+
+    auto insertMark = [&](int raw, quint32 code, quint64 id) {
+        TextChar mark;
+        mark.id = CrdtId{author, id};
+        mark.isFormat = true;
+        mark.format = code;
+        chars.insert(raw, mark);
+    };
+    // back to front, so the live indices still to be used stay valid
+    for (int end = int(flags.size()); end > 0; --end) {
+        if (!flags[end - 1])
+            continue;
+        int start = end - 1;
+        while (start > 0 && flags[start - 1])
+            --start;
+        insertMark(rawIndexOfLive(end - 1) + 1, offCode, counter + 1);
+        insertMark(rawIndexOfLive(start), onCode, counter);
+        counter += 2;
+        end = start + 1;
+    }
+}
+
 void TextModel::setParagraphStyle(int liveIndex, int code, const CrdtId &stamp)
 {
     TextStyleEntry e;

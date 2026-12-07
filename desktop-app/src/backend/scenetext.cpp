@@ -327,24 +327,10 @@ void SceneController::replaceSelection(const QString &str, bool coalesce)
         m.insertText(a, text, first);
         if (typing < 0)
             return;
-        // format marks around the new text: its own style, then back to what surrounded it
         quint64 counter = first.part2 + quint64(text.size());
-        auto markAt = [&](int live, quint32 code) {
-            rm::TextChar mark;
-            mark.id = CrdtId{first.part1, counter++};
-            mark.isFormat = true;
-            mark.format = code;
-            m.chars.insert(live == 0 ? 0 : m.rawIndexOfLive(live - 1) + 1, mark);
-        };
-        const int end = a + int(text.size());
-        for (int bit = 1; bit <= 2; ++bit) {
-            if ((typing & bit) == (inherited & bit))
-                continue;
-            const quint32 on = bit == 1 ? 1 : 3, off = bit == 1 ? 2 : 4;
-            if (end < m.liveCount())
-                markAt(end, (inherited & bit) ? on : off);
-            markAt(a, (typing & bit) ? on : off);
-        }
+        for (int bit = 1; bit <= 2; ++bit)
+            if ((typing & bit) != (inherited & bit))
+                m.restyle(bit, a, a + int(text.size()), typing & bit, first.part1, counter);
     }, text.isEmpty() ? QStringLiteral("delete text") : QStringLiteral("type"), coalesce && text.size() == 1 && a == b);
     if (ok) {
         const int pos = a + int(text.size());
@@ -617,7 +603,7 @@ void SceneController::unindentParagraph()
 
 void SceneController::setTextStyle(int style)
 {
-    // Bold = 1, Italic = 2. Toggles the style over the selection by inserting format marks (ids of their own).
+    // Bold = 1, Italic = 2. Toggles the style over the selection.
     const int bit = style & 3;
     if (bit != 1 && bit != 2)
         return;
@@ -629,7 +615,7 @@ void SceneController::setTextStyle(int style)
         updateTextState();
         return;
     }
-    bool allOn = true, afterOn = false;
+    bool allOn = true;
     {
         int idx = 0;
         for (const rm::Paragraph &p : m_scene.text.paragraphs) {
@@ -637,31 +623,14 @@ void SceneController::setTextStyle(int style)
                 const bool on = c < p.charFlags.size() && (p.charFlags[c] & bit);
                 if (idx >= a && idx < b && !on)
                     allOn = false;
-                if (idx == b)
-                    afterOn = on;
             }
             ++idx; // the newline
         }
     }
     const int author = m_scene.author();
-    const quint64 first = rm::nextCounter(m_bytes, author);
-    const quint32 onCode = bit == 1 ? 1 : 3, offCode = bit == 1 ? 2 : 4;
-    const bool turnOn = !allOn;
-    editText([&](rm::TextModel &m) {
-        auto markAt = [&](int live, quint32 code, quint64 counter) {
-            rm::TextChar mc;
-            mc.id = CrdtId{quint8(author), counter};
-            mc.isFormat = true;
-            mc.format = code;
-            const int raw = live == 0 ? 0 : m.rawIndexOfLive(live - 1) + 1;
-            m.chars.insert(raw, mc);
-        };
-        quint64 n = first;
-        // end mark first so the start index stays valid; the text after the selection keeps its old look
-        if (b < m.liveCount() && (turnOn ? !afterOn : afterOn))
-            markAt(b, turnOn ? offCode : onCode, n++);
-        markAt(a, turnOn ? onCode : offCode, n++);
-    }, QStringLiteral("text style"));
+    quint64 counter = rm::nextCounter(m_bytes, author);
+    editText([&](rm::TextModel &m) { m.restyle(bit, a, b, !allOn, quint8(author), counter); },
+             QStringLiteral("text style"));
 }
 
 void SceneController::toggleCheckboxByIndex(int index)

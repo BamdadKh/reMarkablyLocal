@@ -179,6 +179,8 @@ struct TextModel {
     int paragraphStyleAt(int liveIndex) const;          // style of the paragraph that contains the live position
     void insertText(int liveIndex, const QString &s, const CrdtId &firstId);
     void erase(int liveStart, int liveEnd);
+    // Turns bold (bit 1) or italic (bit 2) on or off for the live range; takes mark ids from `counter`.
+    void restyle(int bit, int liveStart, int liveEnd, bool on, quint8 author, quint64 &counter);
     void setParagraphStyle(int liveIndex, int code, const CrdtId &stamp);
 };
 bool readTextModel(const QByteArray &data, TextModel &out);
