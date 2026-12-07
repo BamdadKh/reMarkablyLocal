@@ -42,6 +42,8 @@ Not working:
 - handwriting conversion (the service rejects our requests; the official desktop app does not offer it
   without a subscription either),
 - pasting an image into a note, and selecting an image by itself,
+- bold and italic typed here show in this app but **not on the tablet** (paragraph styles, checkboxes and layer
+  names do carry over),
 - there is no pen drawing, as in the official desktop app.
 
 ## Testing
