@@ -19,7 +19,10 @@ class Session : public QObject
 public:
     static Session *instance();
 
-    // Hosts. The discovery host can be overridden with RM_CLOUD_HOST (for a self-hosted cloud).
+    // Our own server, if one is set: RM_CLOUD_HOST, else the saved server/host setting. Empty means
+    // reMarkable's cloud. Logins and sync state are kept apart per server.
+    QString cloudOverride() const;
+    // Hosts. The discovery host is the override above when there is one.
     QString discoveryHost() const;
     // Resolves the "webapp" host (token service) via /discovery/v1/endpoints, then calls back.
     void resolveWebappHost(std::function<void(const QString &host, const QString &error)> done);
@@ -49,6 +52,7 @@ Q_SIGNALS:
 
 private:
     explicit Session(QObject *parent = nullptr);
+    QString authKey(const char *name) const;
     QSettings m_settings;
     QNetworkAccessManager m_nam;
     QString m_deviceToken;

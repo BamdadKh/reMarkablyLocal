@@ -44,13 +44,19 @@ Not working:
 - pasting an image into a note, and selecting an image by itself,
 - there is no pen drawing, as in the official desktop app.
 
+## Your own server
+
+`reMarkablyLocal.exe --server <host>` saves the address of a [server](../server/README.md) and
+`--server official` goes back to reMarkable's cloud. Logins and sync state are kept apart per server, so
+switching never signs you out of the other one or deletes documents.
+
 ## Testing
 
 | Environment variable | Effect |
 |---|---|
 | `QT_QPA_PLATFORM=offscreen` | Run without a window (copy `qoffscreen.dll` into `platforms/`) |
 | `RM_LIBRARY_DIR=<dir>` | Use another library folder; sync is off unless `RM_CLOUD_HOST` is also set |
-| `RM_CLOUD_HOST=<host>` | Use another server, e.g. `http://127.0.0.1:8099`, or a host name for HTTPS (see [../server/](../server/README.md)). Pairing needs HTTPS |
+| `RM_CLOUD_HOST=<host>` | Use another server for this run (overrides `--server`), e.g. `http://127.0.0.1:8099`, or a host name for HTTPS (see [../server/](../server/README.md)). Pairing needs HTTPS |
 | `RM_SETTINGS_DIR=<dir>` | Keep settings and the saved login in another folder |
 | `RM_SCREENSHOT=<file.png>`, `RM_SCREENSHOT_MS` | Save the window and quit |
 | `RM_RENDER_PAGES="<docId>:<page>:<out.png>:<width>"` | Render pages to images |

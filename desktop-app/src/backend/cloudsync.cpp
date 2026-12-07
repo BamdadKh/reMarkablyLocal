@@ -190,7 +190,7 @@ void CloudSync::ensureNotifications()
         return;
     QString host = Session::instance()->storageHost();
     QString scheme = QStringLiteral("wss");
-    const QString override = qEnvironmentVariable("RM_CLOUD_HOST");
+    const QString override = Session::instance()->cloudOverride();
     if (override.startsWith(QLatin1String("http://")))
         scheme = QStringLiteral("ws");
     host.remove(QRegularExpression(QStringLiteral("^https?://")));
@@ -443,9 +443,21 @@ void CloudSync::loadState()
     if (!f.open(QIODevice::ReadOnly))
         return;
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
-    m_prevRoot = o.value(QStringLiteral("rootHash")).toString();
-    m_prevGeneration = o.value(QStringLiteral("generation")).toString().toLongLong();
-    const QJsonObject docs = o.value(QStringLiteral("docs")).toObject();
+    // "What we last synced" only means something for the server we synced it with. Against another one
+    // it would read documents that server never had as deleted there, so start without it: the two
+    // sides are then merged, and nothing is removed.
+    QString server = o.value(QStringLiteral("server")).toString();
+    if (!o.contains(QStringLiteral("server"))) { // written before the server was recorded
+        server = o.value(QStringLiteral("host")).toString();
+        if (server.endsWith(QLatin1String(".remarkable.com")))
+            server.clear();
+    }
+    const bool sameServer = server == Session::instance()->cloudOverride();
+    if (!sameServer)
+        qCInfo(lcSync) << "the server changed since the last sync: merging without the old sync state";
+    m_prevRoot = sameServer ? o.value(QStringLiteral("rootHash")).toString() : QString();
+    m_prevGeneration = sameServer ? o.value(QStringLiteral("generation")).toString().toLongLong() : 0;
+    const QJsonObject docs = sameServer ? o.value(QStringLiteral("docs")).toObject() : QJsonObject();
     for (auto it = docs.begin(); it != docs.end(); ++it) {
         SyncDoc d;
         d.files = filesFromJson(it.value().toObject());
@@ -457,7 +469,7 @@ void CloudSync::loadState()
         const QJsonArray a = it.value().toArray();
         m_hashCache.insert(it.key(), CacheEntry{qint64(a.at(0).toDouble()), qint64(a.at(1).toDouble()), a.at(2).toString()});
     }
-    m_lastSyncMs = qint64(o.value(QStringLiteral("lastSync")).toDouble());
+    m_lastSyncMs = sameServer ? qint64(o.value(QStringLiteral("lastSync")).toDouble()) : 0;
 }
 
 void CloudSync::saveState()
@@ -471,6 +483,7 @@ void CloudSync::saveState()
     const QJsonObject o{
         {QStringLiteral("version"), 1},
         {QStringLiteral("host"), m_host},
+        {QStringLiteral("server"), Session::instance()->cloudOverride()},
         {QStringLiteral("rootHash"), m_prevRoot},
         {QStringLiteral("generation"), QString::number(m_prevGeneration)},
         {QStringLiteral("lastSync"), double(m_lastSyncMs)},

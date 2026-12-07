@@ -2,8 +2,9 @@
 
 Replaces reMarkable's sync and sign-in with your own machine. Needs Node 24 or newer; no packages.
 
-Status: syncs with the desktop app on one machine, and the app has paired over HTTPS. **Full sync over
-a tunnel and anything with a tablet are untested.** On networks that block UDP, add `--protocol http2`
+Status: the desktop app pairs, syncs and receives pushed changes, locally and through a Cloudflare
+tunnel (tried with made-up notes; large files are slow when the server's own upload is slow). **Nothing
+has been tried with a tablet.** On networks that block UDP, add `--protocol http2`
 to the `cloudflared tunnel run` command.
 
 ## Run
@@ -59,8 +60,15 @@ The server listens only on this machine; the tunnel is the only way in.
 
 ## Desktop app
 
-Start it with `RM_CLOUD_HOST` set to your host name, then pair with a code from `code`. There is no
-saved setting for the address yet. Pairing with your server replaces the app's reMarkable login.
+Start it once with your host name, then pair with a code from `code`:
+
+```powershell
+.disteMarkablyLocal.exe --server sync.example.com
+```
+
+The address is remembered; `--server official` goes back to reMarkable. Each server keeps its own login.
+After a change of server the library and the server are merged: nothing is removed, and documents that
+differ get a "(conflict)" copy.
 
 ## Not done yet
 

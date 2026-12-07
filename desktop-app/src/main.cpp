@@ -132,6 +132,19 @@ int main(int argc, char *argv[])
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QApplication app(argc, argv);
+    // --server <host> saves the address of your own server; --server official goes back to reMarkable's.
+    const QStringList args = app.arguments();
+    if (const qsizetype at = args.indexOf(QStringLiteral("--server")); at > 0 && at + 1 < args.size()) {
+        QString server = args.at(at + 1).trimmed();
+        while (server.endsWith(QLatin1Char('/')))
+            server.chop(1);
+        QSettings store(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reMarkablyLocal"),
+                        QStringLiteral("reMarkablyLocal"));
+        if (server.isEmpty() || server == QLatin1String("official"))
+            store.remove(QStringLiteral("server/host"));
+        else
+            store.setValue(QStringLiteral("server/host"), server);
+    }
     // The UI is designed for a light palette (menu text uses palette.text); keep it light even
     // when Windows is in dark mode.
     QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
