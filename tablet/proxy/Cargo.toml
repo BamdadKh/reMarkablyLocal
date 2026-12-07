@@ -1,0 +1,18 @@
+[package]
+name = "rml-proxy"
+version = "0.1.0"
+edition = "2021"
+description = "Answers reMarkable's server names on the tablet and forwards to your own server"
+publish = false
+
+[dependencies]
+tokio = { version = "1", features = ["rt", "net", "io-util", "macros", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+
+[profile.release]
+strip = true
+lto = true
+panic = "abort"
+codegen-units = 1
+opt-level = "s"

@@ -69,6 +69,8 @@ Environment override: `RM_USER_AUTH_BASEPATH`.
 - The change notification event is `SyncComplete`.
 - Still unknown: whether this tablet uses `/sync/v3` or `/gentree/v1`, and what it does with local
   files when a new server's tree differs.
+- The rm-sync program contains the message "Gentree is not in production", which suggests `/sync/v3` is used.
+  Not proof; our server has no gentree.
 
 ## The seams (where to cut)
 

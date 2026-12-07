@@ -35,7 +35,7 @@ The scripts run in WSL:
 
 ## 2. Folder layout (`tablet/`)
 
-Only `deploy/`, `tools/`, `docs/`, `rootfs-overlay/` and `reconstructed/{preload,tools,patches,build.sh}` are in the
+Only `deploy/`, `proxy/`, `tools/`, `docs/`, `rootfs-overlay/` and `reconstructed/{preload,tools,patches,build.sh}` are in the
 repository. Everything else is generated on your machine (section 7) and git-ignored.
 
 | Path | What | Origin |
@@ -52,7 +52,8 @@ repository. Everything else is generated on your machine (section 7) and git-ign
 | `docs/` | `cloud-endpoints.md` (cloud surface + seams) | written |
 | **`reconstructed/`** | things you build: `preload/qrc_override.c` (UI override shim), `tools/rcc_pack.py` (writes .rcc files), `patches/` (small QML changes), `overrides/xochitl/` (**your QML edits**, generated from `patches/` on first build, git-ignored), `build.sh`, `out/` | written |
 | **`rootfs-overlay/`** | files to lay over the OS when flashing (mirrors `/`) | written |
-| `deploy/` | `deploy-ui.sh`, `revert-ui.sh`, `disable-telemetry-ota.sh`, `flash-rootfs.sh` | written |
+| `proxy/` | the program that sends the tablet to your own server (section 6) | written |
+| `deploy/` | `proxy.sh`, `deploy-ui.sh`, `revert-ui.sh`, `disable-telemetry-ota.sh`, `flash-rootfs.sh` | written |
 | `tools/` | every regeneration script (below) | written |
 
 Original source tree layout (from `__FILE__` strings): `xochitl/src/{xofm/{libs,modules,bundles},entry,worker,notifications,updates,…}`,
@@ -66,6 +67,9 @@ xochitl's UI is QML compiled into the binary as Qt resources. We don't patch the
 (`reconstructed/preload/qrc_override.c`) hooks `qRegisterResourceData` and registers **our** `override.rcc`
 before xochitl's own resources. Qt returns the first match, so any file in the override wins and everything else stays stock.
 `QML_DISABLE_DISK_CACHE=1` makes Qt use the QML source instead of the precompiled copies.
+
+**Anything we add to the interface must match the existing theme as closely as possible:** use the components,
+fonts and icons that the surrounding screen already uses.
 
 1. Copy the file you want from `src/xochitl/resources/<path>` to `reconstructed/overrides/xochitl/<same path>` and edit it.
    (The path is the qrc path: `qt/qml/xofm/modules/homescreen/qml/NavigatorWindow.qml` is `qrc:/qt/qml/xofm/.../NavigatorWindow.qml`.)
@@ -116,7 +120,7 @@ Restoring an original slot image: `firmware/root_{a,b}.img.gz` are byte-exact du
 
 ---
 
-## 6. Replacing the cloud (next phase)
+## 6. Replacing the cloud
 
 **Back up first:** `wsl -- bash tablet/tools/backup-library.sh` copies the notebooks to
 `~/remarkable-backups/<date>/` and checks every file against the tablet. To see that a backup opens, point
@@ -124,9 +128,40 @@ the desktop app at a copy of its `files/xochitl` folder with `RM_LIBRARY_DIR` (s
 Restoring means stopping `xochitl`, moving the tablet's folder aside, unpacking `xochitl.tar` in its place
 and starting `xochitl` again. **Restoring has not been tried on a tablet.**
 
-See [docs/cloud-endpoints.md](docs/cloud-endpoints.md). Our server is in [../server/](../server/README.md);
-the tablet is not connected to it yet. The chosen route is the host seam: a small proxy on the tablet (Rust,
-not written yet) answers reMarkable's names and forwards to your server. In short:
+### The proxy
+Our server is in [../server/](../server/README.md). A small program on the tablet ([proxy/](proxy/), Rust)
+answers reMarkable's names and forwards to your server; the install script also blocks the telemetry, retail,
+MDM and update names.
+
+**Never tried on a tablet.** It has been tested on a computer against our server, and its install script
+against a pretend tablet folder. Whether the tablet accepts the certificate, pairs and syncs is unknown.
+
+Build it in WSL (needs rustup with the `aarch64-unknown-linux-gnu` target, and zig):
+
+```powershell
+wsl -- bash tablet/proxy/build.sh
+```
+
+Install, with your server's address. Without `--persist` a reboot undoes it:
+
+```powershell
+wsl -- bash tablet/deploy/proxy.sh install --server https://sync.example.com
+```
+
+```powershell
+wsl -- bash tablet/deploy/proxy.sh status
+```
+
+```powershell
+wsl -- bash tablet/deploy/proxy.sh revert
+```
+
+It refuses to install without a backup. It makes your own certificate authority, limited to reMarkable's names,
+whose private key stays on your computer in `~/.config/reMarkablyLocal-proxy`. The tablet then has to be
+paired with your server. What happens to its documents at that moment is not known yet, so back up first.
+
+### The seams
+See [docs/cloud-endpoints.md](docs/cloud-endpoints.md). We took the host seam. In short:
 - **D-Bus seam (preferred):** xochitl never talks to the sync API; it calls the `rm-sync` daemon over the system bus,
   name `no.remarkable.sync`, whose introspection XML is embedded in the rm-sync binary (`Q_CLASSINFO` of its adaptor)
   (7 methods, 9 signals). A replacement daemon owning that name can sync the xochitl folder to any self-hosted store.
