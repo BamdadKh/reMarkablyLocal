@@ -2,7 +2,10 @@
 // add, move, copy, delete pages and change a page's template, in the xochitl "cPages" format.
 #include "librarystore.h"
 #include "libraryqml.h"
+#include "pdfmerge.h"
+#include "scenerender.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -44,6 +47,22 @@ QString readPagedataLine(const QString &path, int index)
         return {};
     const QList<QByteArray> lines = f.readAll().split('\n');
     return index < lines.size() ? QString::fromUtf8(lines.at(index)).trimmed() : QString();
+}
+
+bool sameFile(const QString &a, const QString &b)
+{
+    if (QFileInfo(a).size() != QFileInfo(b).size())
+        return false;
+    QByteArray hashes[2];
+    const QString paths[2] = {a, b};
+    for (int i = 0; i < 2; ++i) {
+        QFile f(paths[i]);
+        QCryptographicHash h(QCryptographicHash::Sha256);
+        if (!f.open(QIODevice::ReadOnly) || !h.addData(&f))
+            return false;
+        hashes[i] = h.result();
+    }
+    return hashes[0] == hashes[1];
 }
 
 } // namespace
@@ -180,6 +199,12 @@ QStringList LibraryStore::copyPages(const QString &srcId, const QList<int> &page
     const EntryData *src = entry(srcId);
     if (!src || !entry(dstId))
         return {};
+    // which page of the source's PDF each copied page shows (-1: none)
+    QList<int> backgrounds;
+    for (int i : pages) {
+        // an EPUB has a PDF rendering (what redir points into) only when the tablet made one
+        backgrounds.append(render::resolvePage(srcId, i).sourcePage);
+    }
     // source page objects in display order
     QList<QJsonObject> sourcePages;
     {
@@ -196,6 +221,42 @@ QStringList LibraryStore::copyPages(const QString &srcId, const QList<int> &page
             sourcePages.append(o);
         }
     }
+    // Between documents the PDF pages themselves go along: into the target's PDF, which a notebook
+    // gets for the purpose. An EPUB target cannot take them.
+    bool becomesPdf = false;
+    if (srcId != dstId) {
+        const EntryData *dst = entry(dstId);
+        const QString fromPdf = filePath(srcId, QStringLiteral(".pdf"));
+        const QString toPdf = filePath(dstId, QStringLiteral(".pdf"));
+        QList<int> wanted;
+        for (int b : std::as_const(backgrounds))
+            if (b >= 0 && !wanted.contains(b))
+                wanted.append(b);
+        bool carried = false;
+        int first = 0;
+        if (!wanted.isEmpty() && dst->fileType != QLatin1String("epub") && QFileInfo::exists(fromPdf)) {
+            const bool toIsPdf = dst->fileType == QLatin1String("pdf");
+            if (toIsPdf && sameFile(fromPdf, toPdf)) {
+                carried = true; // same PDF: the page numbers already mean the same thing
+            } else {
+                // a leftover .pdf beside a notebook is not part of it
+                if (!toIsPdf)
+                    QFile::remove(toPdf);
+                render::PdfCache::instance().forget(toPdf);
+                m_ignoreWatcherUntil = QDateTime::currentMSecsSinceEpoch() + 5000;
+                if (appendPdfPages(toPdf, fromPdf, wanted, &first)) {
+                    for (int &b : backgrounds)
+                        if (b >= 0)
+                            b = first + int(wanted.indexOf(b));
+                    carried = true;
+                    becomesPdf = !toIsPdf;
+                }
+                render::PdfCache::instance().forget(toPdf);
+            }
+        }
+        if (!carried)
+            backgrounds.fill(-1);
+    }
     QStringList newIds;
     const QString fromDir = filePath(srcId, QString());
     const QString toDir = filePath(dstId, QString());
@@ -204,15 +265,15 @@ QStringList LibraryStore::copyPages(const QString &srcId, const QList<int> &page
     QDir().mkpath(toDir);
     m_ignoreWatcherUntil = QDateTime::currentMSecsSinceEpoch() + 5000;
     QList<QJsonObject> copies;
-    for (const QJsonObject &o : std::as_const(sourcePages)) {
+    for (qsizetype n = 0; n < sourcePages.size(); ++n) {
+        const QJsonObject &o = sourcePages.at(n);
         const QString oldId = o.value(QLatin1String("id")).toString();
         const QString nid = newPageUuid();
         QJsonObject c{{QStringLiteral("id"), nid}};
         if (o.contains(QLatin1String("template")))
             c.insert(QStringLiteral("template"), crdtValue(o.value(QLatin1String("template")).toObject().value(QLatin1String("value"))));
-        // a PDF page keeps its background only inside the same document
-        if (srcId == dstId && o.contains(QLatin1String("redir")))
-            c.insert(QStringLiteral("redir"), crdtValue(o.value(QLatin1String("redir")).toObject().value(QLatin1String("value"))));
+        if (backgrounds.at(n) >= 0)
+            c.insert(QStringLiteral("redir"), crdtValue(backgrounds.at(n)));
         if (QFileInfo::exists(fromDir + QLatin1Char('/') + oldId + QStringLiteral(".rm")))
             QFile::copy(fromDir + QLatin1Char('/') + oldId + QStringLiteral(".rm"), toDir + QLatin1Char('/') + nid + QStringLiteral(".rm"));
         const QDir images(fromDir + QLatin1Char('/') + oldId);
@@ -232,6 +293,12 @@ QStringList LibraryStore::copyPages(const QString &srcId, const QList<int> &page
         const int at = (position < 0 || position > live.size()) ? int(live.size()) : position;
         for (int i = 0; i < copies.size(); ++i)
             live.insert(at + i, copies[i]);
+        // here, after updatePages has read the old page list as the notebook it was
+        if (becomesPdf) {
+            EntryData &e = m_entries[dstId];
+            e.fileType = QStringLiteral("pdf");
+            e.content.insert(QStringLiteral("fileType"), QStringLiteral("pdf"));
+        }
         return true;
     });
     return ok ? newIds : QStringList();

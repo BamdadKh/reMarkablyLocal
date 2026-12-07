@@ -313,8 +313,7 @@ bool PdfCache::unlock(const QString &path, const QString &password)
 void PdfCache::forget(const QString &path)
 {
     QMutexLocker l(&m_mutex);
-    if (QPdfDocument *d = m_docs.take(path))
-        d->deleteLater();
+    delete m_docs.take(path); // at once: the file may be rewritten next
 }
 
 // ---------------------------------------------------------------------------------------------
