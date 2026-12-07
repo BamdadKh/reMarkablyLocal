@@ -1,17 +1,18 @@
-// Blobs, the root index and its history. No HTTP here.
-// Blobs are never deleted and every root is recorded, so any earlier state can be restored.
-import crypto from 'node:crypto';
+// The library: index formats, the root and its history. No HTTP here.
+// Nothing is deleted and every root is recorded, so any earlier state can be restored.
+// Earlier versions are stored as differences from newer ones (see compact).
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { Blobs, isHash, sha256 } from './blobs.ts';
 
-export const sha256 = (data: Buffer | string) => crypto.createHash('sha256').update(data).digest('hex');
-export const isHash = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
+export { isHash, sha256 };
 
 export interface IndexEntry { hash: string; type: string; name: string; sub: number; size: number }
 export interface Root { hash: string; generation: number }
 
-const DOC_TYPE = '80000000';
+export const DOC_TYPE = '80000000';
+const MAX_CHAIN = 50; // how many differences may have to be applied to read the oldest version
 
 export function parseIndex(data: Buffer): IndexEntry[] | null {
   const lines = data.toString('utf8').split('\n');
@@ -41,28 +42,28 @@ export function buildIndex(entries: IndexEntry[], schema: number, id: string) {
 
 export class Storage {
   readonly db: DatabaseSync;
-  private blobDir: string;
+  readonly blobs: Blobs;
+  private dataDir: string;
+  private compacting: Promise<number> | null = null;
 
   constructor(dataDir: string) {
-    this.blobDir = path.join(dataDir, 'blobs');
-    fs.mkdirSync(this.blobDir, { recursive: true });
+    this.dataDir = dataDir;
+    this.blobs = new Blobs(path.join(dataDir, 'blobs'));
     this.db = new DatabaseSync(path.join(dataDir, 'server.db'));
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA busy_timeout = 5000;
       CREATE TABLE IF NOT EXISTS roots (
         generation INTEGER PRIMARY KEY, hash TEXT NOT NULL, device TEXT, created TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS chains (hash TEXT PRIMARY KEY, height INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
     `);
   }
 
   close() { this.db.close(); }
 
-  private blobPath(hash: string) {
-    if (!isHash(hash)) throw new Error('bad hash');
-    return path.join(this.blobDir, hash);
-  }
-  has(hash: string) { return fs.existsSync(this.blobPath(hash)); }
-  get(hash: string) { return fs.readFileSync(this.blobPath(hash)); }
+  has(hash: string) { return this.blobs.has(hash); }
+  get(hash: string) { return this.blobs.get(hash); }
 
   /**
    * Stores data under hash if the hash really names it (content hash, or index hash).
@@ -70,17 +71,20 @@ export class Storage {
    * (e.g. a changed size) replaces the older one.
    */
   put(hash: string, data: Buffer): boolean {
-    const isContent = sha256(data) === hash;
-    if (!isContent) {
+    if (sha256(data) !== hash) {
       const entries = parseIndex(data);
       if (!entries || indexHash(entries) !== hash) return false;
     }
-    if (isContent && this.has(hash)) return true;
-    const target = this.blobPath(hash);
-    const temp = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    fs.writeFileSync(temp, data);
-    fs.renameSync(temp, target);
+    this.blobs.put(hash, data);
     return true;
+  }
+
+  /** The entries of an index blob; none for the empty library. */
+  entries(hash: string): IndexEntry[] {
+    if (hash === '') return [];
+    const entries = parseIndex(this.get(hash));
+    if (!entries) throw new Error(`not an index: ${hash}`);
+    return entries;
   }
 
   root(): Root | null {
@@ -124,6 +128,95 @@ export class Storage {
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
+    }
+  }
+
+  // ---- storing earlier versions compactly ----
+
+  /** Every hash the newest state refers to. These stay stored as received, so syncing is fast. */
+  private current(): Set<string> {
+    const root = this.root();
+    const live = new Set<string>();
+    if (!root?.hash) return live;
+    live.add(root.hash);
+    for (const doc of this.entries(root.hash)) {
+      live.add(doc.hash);
+      if (doc.type === DOC_TYPE) for (const file of this.entries(doc.hash)) live.add(file.hash);
+    }
+    return live;
+  }
+
+  private height(hash: string) {
+    return Number(this.db.prepare('SELECT height FROM chains WHERE hash = ?').get(hash)?.height ?? 0);
+  }
+
+  private packOne(hash: string, base: string | undefined) {
+    const height = this.height(hash);
+    if (this.blobs.pack(hash, height < MAX_CHAIN ? base : undefined)) {
+      const raise = this.db.prepare(`INSERT INTO chains (hash, height) VALUES (?, ?)
+        ON CONFLICT(hash) DO UPDATE SET height = max(height, excluded.height)`);
+      let next = base;
+      for (let h = height + 1; next && h <= MAX_CHAIN; h++, next = this.blobs.baseOf(next) ?? undefined)
+        raise.run(next, h);
+    }
+  }
+
+  /**
+   * Turns everything that is no longer current into differences from the version that replaced it.
+   * Works through the history once; later calls only look at newer states.
+   * Returns how many states it went through.
+   */
+  compact(): Promise<number> {
+    this.compacting ??= this.runCompact().finally(() => { this.compacting = null; });
+    return this.compacting;
+  }
+
+  private async runCompact() {
+    const lock = path.join(this.dataDir, 'compact.lock');
+    // left behind by a process that was stopped while packing?
+    if (fs.existsSync(lock)) {
+      let running = true;
+      try { process.kill(Number(fs.readFileSync(lock, 'utf8')), 0); } catch { running = false; }
+      if (!running || Date.now() - fs.statSync(lock).mtimeMs > 10 * 60_000) fs.rmSync(lock, { force: true });
+    }
+    try {
+      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
+    } catch {
+      return 0; // another process is at it
+    }
+    try {
+      const done = Number(this.db.prepare("SELECT value FROM state WHERE key = 'compacted'").get()?.value ?? 0);
+      const roots = this.db.prepare(`SELECT generation, hash FROM roots WHERE generation >=
+        coalesce((SELECT max(generation) FROM roots WHERE generation <= ?), 0) ORDER BY generation`).all(done);
+      const live = this.current();
+      const pause = () => new Promise((resolve) => setImmediate(resolve));
+      for (let i = 1; i < roots.length; i++) {
+        const before = String(roots[i - 1].hash);
+        const after = String(roots[i].hash);
+        const newDocs = new Map(this.entries(after).map((e) => [e.name, e]));
+        const work: [string, string | undefined][] = [];
+        for (const doc of this.entries(before)) {
+          const next = newDocs.get(doc.name);
+          if (next?.hash === doc.hash) continue;
+          if (doc.type === DOC_TYPE) {
+            const files = new Map((next ? this.entries(next.hash) : []).map((e) => [e.name, e.hash]));
+            for (const file of this.entries(doc.hash)) work.push([file.hash, files.get(file.name)]);
+          }
+          work.push([doc.hash, next?.hash]);
+        }
+        if (before && before !== after) work.push([before, after || undefined]);
+        for (const [hash, base] of work) {
+          if (hash === base || live.has(hash)) continue;
+          this.packOne(hash, base);
+          await pause(); // keep serving requests
+          fs.utimesSync(lock, new Date(), new Date());
+        }
+        this.db.prepare(`INSERT INTO state (key, value) VALUES ('compacted', ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(roots[i].generation);
+      }
+      return Math.max(0, roots.length - 1);
+    } finally {
+      fs.rmSync(lock, { force: true });
     }
   }
 

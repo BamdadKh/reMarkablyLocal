@@ -121,6 +121,33 @@ describe('sync', () => {
     socket.close();
   });
 
+  test('a document can be listed and brought back over HTTP', async () => {
+    const token = (await pairDesktop('sync-history')).user;
+    const first = app.storage.root()!;
+    const changed = Buffer.from('{"visibleName":"Renamed"}');
+    const entry = { ...fileEntry, hash: sha256(changed), size: changed.length };
+    const newDoc = buildIndex([entry], 3, 'abc');
+    const newRoot = buildIndex([{ hash: newDoc.hash, type: '80000000', name: 'abc', sub: 1, size: changed.length }], 3, '.');
+    for (const [hash, data] of [[entry.hash, changed], [newDoc.hash, newDoc.data], [newRoot.hash, newRoot.data]] as const)
+      await call('PUT', `/sync/v3/files/${hash}`, token, data);
+    assert.equal((await setRoot(token, newRoot.hash, first.generation)).status, 200);
+
+    assert.equal((await call('GET', '/history/v1/documents/abc')).status, 401);
+    const { versions }: any = await (await call('GET', '/history/v1/documents/abc', token)).json();
+    assert.match(versions[0].changes, /renamed from "Note"/);
+    const old: any = await (await call('GET', `/history/v1/documents/abc/${first.generation}`, token)).json();
+    assert.deepEqual(old.files, [{ name: 'abc.metadata', hash: fileEntry.hash, size: file.length }]);
+    assert.equal((await call('GET', `/history/v1/documents/abc/${first.generation}`)).status, 401);
+
+    const restore = (body: object) => call('POST', '/history/v1/restore', token, JSON.stringify(body));
+    assert.equal((await restore({ document: 'abc', generation: String(first.generation) })).status, 200);
+    const root = app.storage.root()!;
+    const [doc] = app.storage.entries(root.hash);
+    const metadata = app.storage.entries(doc.hash)[0];
+    assert.equal(JSON.parse(String(app.storage.get(metadata.hash))).visibleName, 'Note');
+    assert.equal((await restore({ document: 'nope', generation: String(first.generation) })).status, 409);
+  });
+
   test('an earlier state can be restored', async () => {
     const token = (await pairDesktop('sync-3')).user;
     const before = app.storage.root()!;

@@ -1,6 +1,7 @@
 # Server
 
-Replaces reMarkable's sync and sign-in with your own machine. Needs Node 24 or newer; no packages.
+Replaces reMarkable's sync and sign-in with your own machine, and keeps every earlier version of your
+library. Needs Node 24 or newer; no packages.
 
 Status: the desktop app pairs, syncs and receives pushed changes, locally and through a Cloudflare
 tunnel (tried with made-up notes; large files are slow when the server's own upload is slow). **Nothing
@@ -9,8 +10,10 @@ to the `cloudflared tunnel run` command.
 
 ## Run
 
+All commands are run in this folder.
+
 ```powershell
-npm start
+node src/main.ts serve
 ```
 
 The first run creates `~/reMarkablyLocal-server/` (change with `RML_DATA`) holding `config.json`, the
@@ -22,15 +25,42 @@ Run the tests with `npm test`.
 
 ## Administer (on the server machine only)
 
-| Command | What |
+| `node src/main.ts …` | What |
 |---|---|
-| `npm start -- import <folder>` | fill an empty server from a library folder |
-| `npm start -- code` | one-time pairing code for the desktop app |
-| `npm start -- approve <code>` | let in a tablet that shows a code |
-| `npm start -- devices` / `revoke <id>` | list or unpair devices |
-| `npm start -- history` / `restore <generation>` | go back to an earlier state |
+| `import <folder>` | fill an empty server from a library folder |
+| `code` | one-time pairing code for the desktop app |
+| `approve <code>` | let in a tablet that shows a code |
+| `devices` / `revoke <id>` | list or unpair devices |
 
-Nothing is ever deleted from the data folder, so it only grows.
+## Time machine
+
+Every sync that changes something is recorded, and nothing is thrown away. `<when>` is a generation number
+from `history`, a date, or `"2026-12-07 14:30"`. A `<document>` is a name, `folder/name` or the start of an id.
+
+| `node src/main.ts …` | What |
+|---|---|
+| `history [document] [--all]` | what changed, and from which device |
+| `show <when>` | the documents as they were then |
+| `restore <when>` | bring back the whole library |
+| `restore <when> <document>` | bring back one document or folder; `--copy` puts it beside the current one, `--page <n>` brings back only the writing on that page |
+| `export <when> <folder> [document]` | write it to a folder, leaving the server as it is |
+| `pack` / `stats` | store older versions compactly now / space used |
+
+A restore is itself a new state, so it can be undone, and paired devices pick it up like any other change.
+
+The desktop app shows the same history inside an open document (the clock button, or "Version history" in a
+document's menu). It lists one version for each sitting: syncs from one device less than 5 minutes apart
+count as one.
+
+How often a state is made is up to the devices. The desktop app saves a fraction of a second after an edit
+and syncs right after. When the tablet syncs is decided by the tablet.
+
+### Space
+
+The current state is stored as received. A little after a change, the version it replaced is rewritten as the
+difference to the newer one (zstd), and read back to check it before the full copy is removed. In the tests,
+61 versions of a 200 KB page next to a 500 KB PDF take under 1.4 MB instead of over 12 MB. The data folder
+still only grows.
 
 ## Reach it from outside (Cloudflare Tunnel)
 
@@ -60,21 +90,25 @@ The server listens only on this machine; the tunnel is the only way in.
 
 ## Desktop app
 
-Start it once with your host name, then pair with a code from `code`:
+Until you do this the app stays on reMarkable's cloud, and shows no version history. Start it once with your
+host name, then pair with a code from `code`:
 
 ```powershell
-.disteMarkablyLocal.exe --server sync.example.com
+.\dist\reMarkablyLocal.exe --server sync.example.com
 ```
 
 The address is remembered; `--server official` goes back to reMarkable. Each server keeps its own login.
 After a change of server the library and the server are merged: nothing is removed, and documents that
 differ get a "(conflict)" copy.
 
+## Tablet
+
+[The proxy](../tablet/README.md#6-replacing-the-cloud) points a tablet at this server. Not tried on a tablet yet.
+
 ## Not done yet
 
-- reMarkable's hosts are not blocked: that happens when the tablet moves over.
 - Types are not checked: Node strips them without checking.
-- The tablet: a Rust proxy on the device, then checking sign-in and sync against the real thing. The
-  replies to `check-files` and `missing` are inferred from its programs, and `/gentree/v1` is missing.
+- Checking sign-in and sync against a real tablet. The replies to `check-files` and `missing` are inferred
+  from its programs, and `/gentree/v1` is missing.
 - Screen share, handwriting conversion, email, integrations, search. Requests for them are logged
   as `not implemented`.

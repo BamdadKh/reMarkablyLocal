@@ -6,6 +6,7 @@ import type { Claims } from './auth.ts';
 import type { Config } from './config.ts';
 import { Notifier } from './notify.ts';
 import { Storage, isHash } from './storage.ts';
+import { TimeMachine } from './timemachine.ts';
 
 const CRC32C_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -77,6 +78,7 @@ export function createServer(config: Config, log: (line: string) => void = () =>
   const storage = new Storage(config.dataDir);
   const auth = new Auth(storage.db, config);
   const notifier = new Notifier();
+  const time = new TimeMachine(storage, config.schemaVersion);
   const perClient = new FailureLimit(5);
   const everyone = new FailureLimit(50);
 
@@ -89,6 +91,25 @@ export function createServer(config: Config, log: (line: string) => void = () =>
     if (!claims) throw new HttpError(401, 'unauthorized');
     return claims;
   };
+
+  // After a new state, older versions are packed in the background. States made on the command line
+  // (restores) are also announced to the devices from here.
+  let seen = storage.root()?.generation ?? 0;
+  let packing: NodeJS.Timeout | undefined;
+  const pack = () => {
+    clearTimeout(packing);
+    packing = setTimeout(() => storage.compact().catch((error) => log(`packing failed: ${error.stack}`)), 30_000);
+    packing.unref();
+  };
+  pack();
+  const watcher = setInterval(() => {
+    const generation = storage.root()?.generation ?? 0;
+    if (generation === seen) return;
+    seen = generation;
+    notifier.syncComplete('server');
+    pack();
+  }, 2000);
+  watcher.unref();
 
   async function route(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://local');
@@ -103,7 +124,7 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       return send(res, 200, { webapp: host, notifications: host, mqttbroker: host });
     }
     if (is('GET', '/pair'))
-      return send(res, 200, 'To let this device in, run on the server machine: npm start -- approve <code>');
+      return send(res, 200, 'To let this device in, run on the server machine, in the server folder: node src/main.ts approve <code>');
 
     if (is('POST', '/token/json/2/device/new')) {
       const who = clientOf(req);
@@ -178,7 +199,9 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       const root = storage.setRoot(hash, generation, device);
       if (!root) return send(res, 412, { message: 'precondition failed' });
       log(`root ${hash.slice(0, 12)} generation ${root.generation} by ${device}`);
+      seen = root.generation;
       if (broadcast !== false) notifier.syncComplete(device);
+      pack();
       return send(res, 200, { ...root, schemaVersion: config.schemaVersion });
     }
 
@@ -213,6 +236,47 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       return send(res, 200, { hashes: root ? storage.missingFrom(root.hash) : [] });
     }
 
+    // Version history, our own addition (used by the desktop app).
+    const versionsOf = /^\/history\/v1\/documents\/([0-9a-zA-Z-]{1,64})$/.exec(path)?.[1];
+    if (versionsOf && method === 'GET') {
+      user();
+      const names = new Map(auth.devices().map((d) => [String(d.id), String(d.description)]));
+      return send(res, 200, {
+        versions: time.versions(versionsOf).map((v) => ({
+          generation: String(v.generation), created: v.created, device: names.get(v.device) ?? v.device,
+          changes: v.changes, deleted: v.changes === 'deleted',
+        })),
+      });
+    }
+    const filesOf = /^\/history\/v1\/documents\/([0-9a-zA-Z-]{1,64})\/(\d{1,20})$/.exec(path);
+    if (filesOf && method === 'GET') {
+      user();
+      let files;
+      try {
+        files = time.filesAt(filesOf[2], filesOf[1]);
+      } catch (error) {
+        throw new HttpError(409, (error as Error).message);
+      }
+      return send(res, 200, { files: files.map(({ name, hash, size }) => ({ name, hash, size })) });
+    }
+    if (is('POST', '/history/v1/restore')) {
+      user();
+      const { document, generation, copy } = await readJson(req);
+      if (typeof document !== 'string' || typeof generation !== 'string' || !/^\d+$/.test(generation))
+        throw new HttpError(400, 'document and generation are required');
+      let result;
+      try {
+        result = time.restore(generation, document, { copy: copy === true });
+      } catch (error) {
+        throw new HttpError(409, (error as Error).message);
+      }
+      log(`restored ${document} from generation ${generation} by ${user()}`);
+      seen = result.generation;
+      notifier.syncComplete('server'); // every device, the asking one included
+      pack();
+      return send(res, 200, { generation: String(result.generation), restored: result.restored });
+    }
+
     // Telemetry: accepted so clients stop retrying, and thrown away.
     if (method === 'POST' && /^\/(sync\/reports\/v1|analytics\/)/.test(path)) {
       await readBody(req, 1024 * 1024);
@@ -240,9 +304,15 @@ export function createServer(config: Config, log: (line: string) => void = () =>
   });
 
   const close = () => new Promise<void>((resolve) => {
+    clearInterval(watcher);
+    clearTimeout(packing);
     notifier.close();
     server.closeAllConnections();
-    server.close(() => { storage.close(); resolve(); });
+    server.close(async () => {
+      await storage.compact().catch(() => 0); // let a running one finish before the database closes
+      storage.close();
+      resolve();
+    });
   });
 
   return { server, storage, auth, close };
