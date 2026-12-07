@@ -8,6 +8,14 @@
 
 namespace xofm::libs::localization {
 
+// Where the interface names the app (window titles, "reMarkable app"), it says reMarkablyLocal, so the two
+// can be told apart. The tablet, the account and the service keep their name.
+class AppNameTranslator : public QTranslator
+{
+public:
+    QString translate(const char *context, const char *sourceText, const char *disambiguation, int n) const override;
+};
+
 class LanguageSettings : public QObject
 {
     Q_OBJECT
@@ -32,7 +40,7 @@ private:
     void load();
 
     QSettings m_store;
-    QTranslator m_translator;
+    AppNameTranslator m_translator;
     QStringList m_codes;
     QString m_code;
 };

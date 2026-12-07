@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QLocale>
 #include <QLoggingCategory>
+#include <QRegularExpression>
 
 Q_LOGGING_CATEGORY(lcLanguage, "rm.language")
 
@@ -12,6 +13,18 @@ namespace xofm::libs::localization {
 namespace {
 const QString kFolder = QStringLiteral(":/i18n/translations");
 const QString kKey = QStringLiteral("General/languageCode");
+}
+
+QString AppNameTranslator::translate(const char *context, const char *sourceText, const char *disambiguation, int n) const
+{
+    const QString translated = QTranslator::translate(context, sourceText, disambiguation, n);
+    const QString source = QString::fromUtf8(sourceText);
+    static const QRegularExpression namesTheApp(QStringLiteral(R"(^reMarkable($| - | for )|reMarkable app\b)"));
+    if (!source.contains(namesTheApp))
+        return translated;
+    static const QRegularExpression name(QStringLiteral(R"(\breMarkable\b)"));
+    QString text = translated.isEmpty() ? source : translated;
+    return text.replace(name, QStringLiteral("reMarkablyLocal"));
 }
 
 LanguageSettings::LanguageSettings(QObject *parent)
