@@ -175,6 +175,16 @@ rm_patch_replace("    Timer { id: scrollBarTimer"
     Timer { id: scrollBarTimer")
 rm_patch_close()
 
+# While the pen draws with the mouse, a crosshair over the page instead of the text cursor.
+rm_patch_open(qml/client/desktop/document/DocumentViewport.qml)
+rm_patch_replace("            const bounds = outsidePageBounds.bounds;
+            if (link.valid) {"
+"            const bounds = outsidePageBounds.bounds;
+            if (PenTool.active && PenTool.mouseDraws && document && pageBoundsContainsPos(mouse.x, mouse.y)) {
+                cursorShape = Qt.CrossCursor;
+            } else if (link.valid) {")
+rm_patch_close()
+
 # Our own interface parts and icons, at qrc:/qml/rml/.
 set(RM_OWN_QML src/qml/VersionHistoryView.qml src/qml/PenToolbar.qml)
 file(GLOB RM_OWN_ICONS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/icons/*.svg)
