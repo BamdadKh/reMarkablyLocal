@@ -28,6 +28,10 @@ QQuickItem *itemAt(QQuickItem *item, const QPointF &windowPos, int depth = 0)
 {
     if (!item || !item->isVisible() || item->opacity() <= 0.0 || depth > 256)
         return nullptr;
+    // A ShaderEffectSource only shows other items (the main view keeps one over the whole window for its blur)
+    // and never takes input: what lies under it is what the click reaches.
+    if (item->inherits("QQuickShaderEffectSource"))
+        return nullptr;
     const bool inside = item->contains(item->mapFromScene(windowPos));
     if (item->clip() && !inside)
         return nullptr;
