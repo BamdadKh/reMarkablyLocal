@@ -152,6 +152,15 @@ QList<QByteArray> extractStrokeBlocks(const QByteArray &data, const QSet<CrdtId>
 QByteArray insertStrokeBlocks(const QByteArray &data, const QList<QByteArray> &blocks, const CrdtId &parent,
                               const CrdtId &lastLeft, QSet<CrdtId> *newIds = nullptr);
 
+// ---- drawing (v6) ----
+// Appends a new line item (block 0x05, version 2) holding the stroke to the group parent, after the item
+// lastLeft. Ids come from author `author` above every id in the file. Points keep x/y as floats; speed and width
+// are stored in quarter units, direction in 1/255 turns and pressure in 1/255, as xochitl writes them.
+QByteArray insertStroke(const QByteArray &data, const Stroke &stroke, const CrdtId &parent, const CrdtId &lastLeft,
+                        int author = 1, CrdtId *newId = nullptr);
+// True when the stroke passes within radius of the segment a-b (used by the eraser).
+bool strokeTouches(const Stroke &stroke, const QPointF &a, const QPointF &b, double radius);
+
 // ---- typed text (root text block 0x07) ---------------------------------------------------
 // One entry per character, in CRDT order. Deleted characters stay (they keep their ids for anchors and sync).
 struct TextChar {

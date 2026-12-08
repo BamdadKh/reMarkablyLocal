@@ -35,6 +35,11 @@ Works:
 - calls itself reMarkablyLocal where it names the app, so you can tell it from the official one,
 - library: folders, favourites, tags, trash, PDF/EPUB import, password-protected PDFs,
 - notebooks, PDFs and EPUBs: viewing, selection editing, typed text (input methods included), layers, links,
+- pen drawing (our own addition, the official app has none): the pen button in an open document's top bar
+  brings out a panel with ballpoint, fineliner, pencil, mechanical pencil, marker, calligraphy pen, highlighter
+  and eraser, colours and three sizes. A stylus or the left mouse button draws on the page, fingers still scroll
+  and zoom, and a stylus's eraser end erases. Strokes are written into the page as the tablet writes them and
+  sync like any other edit; Ctrl+Z undoes them. The eraser removes whole strokes,
 - images in notes: paste one from the clipboard, click it to select, move, resize, copy or delete it,
 - page overview: select, add, duplicate, cut, copy, paste, delete and tag pages. PDF pages can be pasted into
   another notebook or PDF, which the original does not allow (not into an EPUB),
@@ -53,7 +58,7 @@ Copying PDF pages between documents uses `pdfium.dll` from the official app (`RM
 Not there yet:
 - handwriting conversion: reMarkable's service rejects our requests. We will not pursue that; our own server
   will do the conversion,
-- pen drawing: the official desktop app has none; we plan to add it.
+- erasing part of a stroke (the eraser removes whole strokes), and drawing on pages of the old v3/v5 format.
 
 ## When both sides change the same thing
 
@@ -93,6 +98,10 @@ switching never signs you out of the other one or deletes documents.
 | `RM_RENDER_PAGES="<docId>:<page>:<out.png>:<width>"` | Render pages to images |
 | `RM_TEST_JS="<js>;;<js>"` | Run steps inside the interface |
 | `RM_RECOVER_EXE=<file>` | Stand-in for the recovery tool; use it for any test of that screen |
+| `QT_LOGGING_RULES=rm.pen.debug=true` | Log where the pen draws, and which part of the interface stopped it |
+
+`RM_TEST_JS="PenTool.active = true;;PenTool.testStroke(null, [Qt.point(-300, 300), Qt.point(0, 400)])"` draws a
+stroke on the page on screen, as a press, moves and a release would.
 
 Test against a **copy** of a library, never the original. Set `RM_SETTINGS_DIR` whenever you test against
 another server: a server that rejects your saved login makes the app delete it.

@@ -53,7 +53,7 @@ is elsewhere.
    The app registers itself as a desktop client on your account.
 2. Your library syncs both ways. The local copy is in `%APPDATA%\reMarkablyLocal\reMarkablyLocal\library`.
    **This is unofficial software writing to your account: back up anything you care about first.**
-3. Browse, import PDF/EPUB (drag and drop), organise, annotate, type text, insert images, search inside
+3. Browse, import PDF/EPUB (drag and drop), organise, annotate, draw with a pen or the mouse, type text, insert images, search inside
    documents and export, as in the official app.
 
 See [desktop-app/README.md](desktop-app/README.md) for what works, what doesn't, and the test hooks.

@@ -1,11 +1,14 @@
 #include "rmlines.h"
 
 #include <QFile>
+#include <QLineF>
 #include <QLoggingCategory>
 #include <QSet>
 #include <QUuid>
 #include <QtEndian>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -1432,6 +1435,98 @@ QByteArray labelField(const QString &label)
     return f;
 }
 } // namespace
+
+// ---------------------------------------------------------------------------------------------
+// Drawing
+
+namespace {
+constexpr double kTwoPi = 6.283185307179586;
+double distToSegment(const QPointF &p, const QPointF &a, const QPointF &b)
+{
+    const QPointF d = b - a;
+    const double len2 = QPointF::dotProduct(d, d);
+    double t = len2 > 0 ? QPointF::dotProduct(p - a, d) / len2 : 0;
+    t = std::clamp(t, 0.0, 1.0);
+    const QPointF q = a + d * t - p;
+    return std::sqrt(QPointF::dotProduct(q, q));
+}
+double segmentDistance(const QPointF &a, const QPointF &b, const QPointF &c, const QPointF &d)
+{
+    if (QLineF(a, b).intersects(QLineF(c, d), nullptr) == QLineF::BoundedIntersection)
+        return 0;
+    return std::min({distToSegment(a, c, d), distToSegment(b, c, d), distToSegment(c, a, b), distToSegment(d, a, b)});
+}
+} // namespace
+
+bool strokeTouches(const Stroke &stroke, const QPointF &a, const QPointF &b, double radius)
+{
+    if (stroke.points.isEmpty())
+        return false;
+    const QRectF hit = QRectF(a, b).normalized().adjusted(-radius, -radius, radius, radius);
+    if (!stroke.bounds().intersects(hit))
+        return false;
+    if (stroke.points.size() == 1) {
+        const QPointF p(stroke.points[0].x, stroke.points[0].y);
+        return distToSegment(p, a, b) <= radius + stroke.points[0].width / 2;
+    }
+    for (int i = 1; i < stroke.points.size(); ++i) {
+        const Point &p0 = stroke.points[i - 1], &p1 = stroke.points[i];
+        const double reach = radius + std::max(p0.width, p1.width) / 2;
+        if (segmentDistance(QPointF(p0.x, p0.y), QPointF(p1.x, p1.y), a, b) <= reach)
+            return true;
+    }
+    return false;
+}
+
+QByteArray insertStroke(const QByteArray &data, const Stroke &stroke, const CrdtId &parent, const CrdtId &lastLeft,
+                        int author, CrdtId *newId)
+{
+    if (newId) *newId = CrdtId{};
+    if (!data.startsWith("reMarkable .lines file, version=6") || stroke.points.isEmpty() || author <= 0 || author > 255)
+        return data;
+    const CrdtId id{quint8(author), nextCounter(data, author)};
+
+    QByteArray points;
+    for (const Point &p : stroke.points) {
+        char raw[14];
+        qToLittleEndian(p.x, raw);
+        qToLittleEndian(p.y, raw + 4);
+        qToLittleEndian(quint16(std::clamp(std::lround(p.speed * 4.0), 0L, 65535L)), raw + 8);
+        qToLittleEndian(quint16(std::clamp(std::lround(p.width * 4.0), 0L, 65535L)), raw + 10);
+        double turn = std::fmod(double(p.direction), kTwoPi);
+        if (turn < 0)
+            turn += kTwoPi;
+        raw[12] = char(quint8(std::lround(turn * 255.0 / (kTwoPi)) % 256));
+        raw[13] = char(quint8(std::clamp(std::lround(p.pressure * 255.0), 0L, 255L)));
+        points.append(raw, 14);
+    }
+
+    QByteArray value;
+    value.append(char(0x03)); // item type: line
+    appendU32(value, 1, quint32(stroke.tool));
+    appendU32(value, 2, quint32(stroke.color));
+    value.append(char((3 << 4) | 0x8));
+    appendF64(value, stroke.thicknessScale);
+    appendF32(value, 4, 0.0f); // starting length
+    appendSub(value, 5, points);
+    appendId(value, 6, CrdtId{0, 1}); // timestamp, as rmscene writes it
+    if (stroke.argb) { // field 8 needs a two-byte tag
+        appendVarUint(value, (8 << 4) | 0x4);
+        char raw[4];
+        qToLittleEndian(quint32(*stroke.argb), raw);
+        value.append(raw, 4);
+    }
+
+    QByteArray payload;
+    appendId(payload, 1, parent);
+    appendId(payload, 2, id);
+    appendId(payload, 3, lastLeft);
+    appendId(payload, 4, CrdtId{0, 0});
+    appendU32(payload, 5, 0);
+    appendSub(payload, 6, value);
+    if (newId) *newId = id;
+    return data + makeBlock(0x05, 2, 2, payload);
+}
 
 QByteArray setNodeProps(const QByteArray &data, const CrdtId &node, const QString *label, const bool *visible)
 {

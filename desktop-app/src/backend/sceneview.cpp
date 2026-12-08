@@ -8,6 +8,7 @@
 #include "cloudsync.h"
 #include "libraryqml.h"
 #include "librarystore.h"
+#include "pentool.h"
 
 #include <QFile>
 #include <QInputMethodEvent>
@@ -188,6 +189,8 @@ void SceneController::load(const PageSource &src)
     m_undo.clear();
     m_redo.clear();
     m_selected.clear();
+    m_live.reset();
+    m_erasing.clear();
     m_bytes.clear();
     {
         QFile rf(src.rmPath);
@@ -413,6 +416,7 @@ public:
         opts.layerVisible = sc->layerVisibility();
         opts.drawText = sc->isRootDocumentVisible();
         opts.hiddenItems = sc->selectedIds();
+        opts.hiddenItems.unite(sc->erasing());
         if (sc->textActive()) {
             opts.caret = sc->caretIndex();
             opts.caretAnchor = sc->caretAnchor();
@@ -424,6 +428,19 @@ public:
             render::paintScene(p, composed, opts);
         } else {
             render::paintScene(p, sc->scene(), opts);
+        }
+        if (const std::optional<rm::Stroke> &live = sc->liveStroke(); live && !live->points.isEmpty()) {
+            // the stroke being drawn, on top until it is written into its layer
+            rm::Scene liveScene;
+            auto layer = std::make_shared<rm::Group>();
+            rm::Item item;
+            item.kind = rm::Item::StrokeItem;
+            item.stroke = *live;
+            layer->items.append(item);
+            liveScene.layers.append(layer);
+            render::SceneOptions liveOpts;
+            liveOpts.drawText = false;
+            render::paintScene(p, liveScene, liveOpts);
         }
     }
 
@@ -481,6 +498,16 @@ private:
     bool m_refineNow = false;
 };
 
+namespace {
+QList<SceneView *> &sceneViews()
+{
+    static QList<SceneView *> views;
+    return views;
+}
+} // namespace
+
+const QList<SceneView *> &SceneView::instances() { return sceneViews(); }
+
 SceneView::SceneView(QObject *parent) : QQuickItem(qobject_cast<QQuickItem *>(parent))
 {
     rmstub::applyOverrides("SceneView", m_props);
@@ -509,9 +536,15 @@ SceneView::SceneView(QObject *parent) : QQuickItem(qobject_cast<QQuickItem *>(pa
     connect(m_controller, &SceneController::repaintNeeded, m_painter, [this] { m_painter->invalidateBackground(); });
     connect(m_controller, &SceneController::caretChanged, m_painter, [this] { m_painter->update(); });
     connect(m_controller, &SceneController::backgroundVisibleChanged, m_painter, [this] { m_painter->update(); });
+    sceneViews().append(this);
+    // typing and the pen exclude each other: entering text mode puts the pen away
+    connect(this, &SceneView::textModeEnabledChanged, this, [this] {
+        if (textModeEnabled())
+            PenTool::instance()->setActive(false);
+    });
 }
 
-SceneView::~SceneView() = default;
+SceneView::~SceneView() { sceneViews().removeAll(this); }
 
 ::SceneKeyHandler *SceneView::keyHandler() const { return m_keyHandler; }
 ::SceneController *SceneView::controller() const { return m_controller; }

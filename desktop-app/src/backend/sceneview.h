@@ -594,6 +594,16 @@ public:
     QImage renderSelection(const QRectF &sceneRect, double scale) const;
     const QSet<rm::CrdtId> &selectedIds() const { return m_selected; }
     QRectF caretRect() const;       // scene coordinates
+    // ---- pen drawing (sceneedit.cpp), driven by PenTool (pentool.cpp)
+    bool canDraw() const;           // a v6 page, or a page that has no file yet
+    void beginStroke(const rm::Stroke &style);
+    void extendStroke(const rm::Point &point);
+    void finishStroke();            // writes the stroke into the current layer (one undo step)
+    void cancelStroke();
+    void eraseAlong(const QPointF &from, const QPointF &to, double radius); // marks touched strokes
+    void finishErase();             // deletes the marked strokes (one undo step)
+    const std::optional<rm::Stroke> &liveStroke() const { return m_live; }
+    const QSet<rm::CrdtId> &erasing() const { return m_erasing; }
 Q_SIGNALS:
     void repaintNeeded();
     void caretChanged();
@@ -639,6 +649,8 @@ private:
     QByteArray m_disk;                  // what that file held when last read or written here
     QList<QByteArray> m_undo, m_redo;
     QSet<rm::CrdtId> m_selected;
+    std::optional<rm::Stroke> m_live;   // the stroke being drawn, not in the file yet
+    QSet<rm::CrdtId> m_erasing;         // strokes the eraser went over, deleted on release
     QTimer *m_saveTimer = nullptr;
     bool m_dirty = false;
     QString m_lastEdit;
@@ -858,6 +870,7 @@ Q_SIGNALS:
 
 public:
     ~SceneView() override;
+    static const QList<SceneView *> &instances(); // every live view, for the pen (pentool.cpp)
 protected:
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
     void componentComplete() override;

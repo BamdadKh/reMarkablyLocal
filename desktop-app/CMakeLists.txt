@@ -122,12 +122,28 @@ rm_patch_replace("    property bool showClose: true"
     property alias versionHistoryView: versionHistory
 
     function openHistory() {
+        PenTool.active = false
         exitEditMode()
         layersFoldout.visible = false
         versionHistory.open(document.id, documentViewport.currentPage)
     }")
 rm_patch_replace("            id: pageOverviewButton"
-"            id: historyButton
+"            id: penButton
+            iconSource: \"qrc:/qml/rml/icons/pen.svg\"
+            visible: !_searchResultsHeader.visible
+            onClicked: {
+                if (!PenTool.active)
+                    exitEditMode()
+                PenTool.active = !PenTool.active
+            }
+            RMToolTip {
+               active: true
+               text: PenTool.active ? qsTr(\"Put the pen away\") : qsTr(\"Pen\")
+            }
+        }
+
+        ArkControls.NavigationBar.Button {
+            id: historyButton
             iconSource: \"qrc:/ark/icons/clock\"
             visible: !_searchResultsHeader.visible && VersionHistory.available
             onClicked: openHistory()
@@ -146,13 +162,28 @@ rm_patch_replace("    Timer { id: scrollBarTimer"
         onClosed: documentViewport.forceActiveFocus()
     }
 
+    PenToolbar {
+        id: penToolbar
+        z: 9
+        anchors.left: parent.left
+        anchors.leftMargin: 24 * Values.scale
+        anchors.verticalCenter: parent.verticalCenter
+    }
+
     onDocumentChanged: versionHistory.close()
 
     Timer { id: scrollBarTimer")
 rm_patch_close()
 
-set_source_files_properties(src/qml/VersionHistoryView.qml PROPERTIES QT_RESOURCE_ALIAS qml/rml/VersionHistoryView.qml)
-qt_add_resources(reMarkablyLocal our_qml PREFIX "/" FILES src/qml/VersionHistoryView.qml)
+# Our own interface parts and icons, at qrc:/qml/rml/.
+set(RM_OWN_QML src/qml/VersionHistoryView.qml src/qml/PenToolbar.qml)
+file(GLOB RM_OWN_ICONS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/icons/*.svg)
+foreach(f IN LISTS RM_OWN_QML RM_OWN_ICONS)
+    get_filename_component(abs ${f} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+    file(RELATIVE_PATH rel ${CMAKE_CURRENT_SOURCE_DIR}/src/qml ${abs})
+    set_source_files_properties(${f} PROPERTIES QT_RESOURCE_ALIAS qml/rml/${rel})
+endforeach()
+qt_add_resources(reMarkablyLocal our_qml PREFIX "/" FILES ${RM_OWN_QML} ${RM_OWN_ICONS})
 
 qt_add_resources(reMarkablyLocal original_resources
     PREFIX "/"

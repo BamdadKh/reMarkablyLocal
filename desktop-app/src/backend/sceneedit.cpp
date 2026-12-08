@@ -809,3 +809,114 @@ QImage SceneController::renderSelection(const QRectF &sceneRect, double scale) c
     render::paintScene(&p, m_scene, opts);
     return img;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Pen drawing. The stroke being drawn lives in m_live and is painted on top of the page; on release it is
+// written into the current layer as a new line item (rm::insertStroke), which is one undo step. The eraser marks
+// whole strokes while it moves (they disappear at once) and deletes them on release, as one undo step.
+
+bool SceneController::canDraw() const
+{
+    return m_source.valid && !m_source.rmPath.isEmpty()
+        && (m_bytes.isEmpty() || m_bytes.startsWith("reMarkable .lines file, version=6"));
+}
+
+void SceneController::beginStroke(const rm::Stroke &style)
+{
+    m_live = style;
+    m_live->points.clear();
+    m_live->itemId = CrdtId{};
+}
+
+void SceneController::extendStroke(const rm::Point &point)
+{
+    if (!m_live)
+        return;
+    m_live->points.append(point);
+    Q_EMIT caretChanged(); // repaint
+}
+
+void SceneController::cancelStroke()
+{
+    if (!m_live && m_erasing.isEmpty())
+        return;
+    m_live.reset();
+    m_erasing.clear();
+    Q_EMIT caretChanged();
+}
+
+void SceneController::finishStroke()
+{
+    if (!m_live)
+        return;
+    const rm::Stroke stroke = *m_live;
+    m_live.reset();
+    if (stroke.points.isEmpty() || !canDraw()) {
+        Q_EMIT caretChanged();
+        return;
+    }
+    startBlankPage();
+    // the current layer; a page whose layers are all synthetic (stray items) takes the last real one
+    int layer = qBound(0, currentLayer(), int(m_scene.layers.size()) - 1);
+    if (layer >= 0 && !realLayer(*m_scene.layers[layer])) {
+        layer = -1;
+        for (int i = int(m_scene.layers.size()) - 1; i >= 0 && layer < 0; --i)
+            if (realLayer(*m_scene.layers[i]))
+                layer = i;
+    }
+    if (layer < 0) {
+        qCWarning(lcEdit) << "no layer to draw into on" << m_source.rmPath;
+        Q_EMIT caretChanged();
+        return;
+    }
+    const rm::Group &g = *m_scene.layers[layer];
+    CrdtId id;
+    const QByteArray out = rm::insertStroke(m_bytes, stroke, g.id, lastItemOf(g), m_scene.author(), &id);
+    if (id.isNull()) {
+        Q_EMIT caretChanged();
+        return;
+    }
+    applyEdit(out, QStringLiteral("draw"));
+}
+
+void SceneController::eraseAlong(const QPointF &from, const QPointF &to, double radius)
+{
+    if (!canDraw())
+        return;
+    QList<const rm::Stroke *> all;
+    for (int l = 0; l < m_scene.layers.size(); ++l)
+        if (m_layerVisible.value(l, true))
+            collectStrokes(*m_scene.layers[l], all, nullptr, l);
+    bool changed = false;
+    for (const rm::Stroke *s : std::as_const(all)) {
+        if (s->itemId.isNull() || m_erasing.contains(s->itemId))
+            continue;
+        if (rm::strokeTouches(*s, from, to, radius)) {
+            m_erasing.insert(s->itemId);
+            changed = true;
+        }
+    }
+    if (changed)
+        Q_EMIT caretChanged();
+}
+
+void SceneController::finishErase()
+{
+    if (m_erasing.isEmpty())
+        return;
+    const QSet<CrdtId> ids = m_erasing;
+    m_erasing.clear();
+    int n = 0;
+    const QByteArray out = rm::deleteItems(m_bytes, ids, &n);
+    if (!n) {
+        Q_EMIT caretChanged();
+        return;
+    }
+    const bool hadSelection = m_selected.intersects(ids);
+    m_selected.subtract(ids);
+    applyEdit(out, QStringLiteral("erase"));
+    if (hadSelection) {
+        Q_EMIT selectionCleared();
+        emitSelection(false);
+    }
+}
