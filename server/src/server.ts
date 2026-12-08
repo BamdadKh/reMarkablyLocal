@@ -1,12 +1,15 @@
 // The HTTP surface the desktop app and the tablet talk to.
 import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Auth, FailureLimit } from './auth.ts';
+import { Auth, FailureLimit, WebLogin } from './auth.ts';
 import type { Claims } from './auth.ts';
 import type { Config } from './config.ts';
 import { Notifier } from './notify.ts';
 import { Storage, isHash } from './storage.ts';
 import { TimeMachine } from './timemachine.ts';
+import { HttpError, SMALL_BODY, readBody, readJson } from './http.ts';
+import { createSite } from './site.ts';
+import { Library } from './library.ts';
 
 const CRC32C_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -20,37 +23,6 @@ export function crc32c(data: Buffer) {
   const out = Buffer.alloc(4);
   out.writeUInt32BE((crc ^ 0xffffffff) >>> 0);
   return out.toString('base64');
-}
-
-class HttpError extends Error {
-  status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
-}
-
-const SMALL_BODY = 64 * 1024; // everything except blob uploads
-
-function readBody(req: IncomingMessage, limit: number) {
-  return new Promise<Buffer>((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > limit) { reject(new HttpError(413, 'body too large')); req.destroy(); }
-      else chunks.push(chunk);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
-}
-
-async function readJson(req: IncomingMessage, limit = SMALL_BODY): Promise<Record<string, unknown>> {
-  try {
-    const value = JSON.parse((await readBody(req, limit)).toString('utf8'));
-    if (value && typeof value === 'object') return value;
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-  }
-  throw new HttpError(400, 'invalid JSON');
 }
 
 /** OAuth bodies are form encoded; accept JSON too. */
@@ -87,6 +59,9 @@ export function createServer(config: Config, log: (line: string) => void = () =>
   // Behind a tunnel every connection is local, so the proxy's header names the real client.
   const clientOf = (req: IncomingMessage) =>
     String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress);
+
+  const web = new WebLogin(storage.db, auth);
+  const site = createSite(auth, web, new Library(storage), clientOf, log);
 
   const require = (req: IncomingMessage, typ: Claims['typ']) => {
     const claims = auth.verify(bearer(req), typ);
@@ -125,8 +100,7 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       const host = config.publicHost;
       return send(res, 200, { webapp: host, notifications: host, mqttbroker: host });
     }
-    if (is('GET', '/pair'))
-      return send(res, 200, 'To let this device in, run on the server machine, in the server folder: node src/main.ts approve <code>');
+    if (await site(req, res, path)) return;
 
     if (is('POST', '/token/json/2/device/new')) {
       const who = clientOf(req);
@@ -316,5 +290,5 @@ export function createServer(config: Config, log: (line: string) => void = () =>
     });
   });
 
-  return { server, storage, auth, close };
+  return { server, storage, auth, web, close };
 }

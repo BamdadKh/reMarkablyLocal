@@ -28,10 +28,28 @@ Run the tests with `npm test`.
 
 | `node src/main.ts …` | What |
 |---|---|
+| `password` | set the password of the web site (signs out every browser) |
 | `import <folder>` | fill an empty server from a library folder |
 | `code` | one-time pairing code for the desktop app |
 | `approve <code>` | let in a tablet that shows a code |
 | `devices` / `revoke <id>` | list or unpair devices |
+
+## Web site
+
+The server also serves a web site of its own, at `https://<publicHost>/` (or <http://localhost:8484/> on the
+server machine). Set its password first with `node src/main.ts password`. The site has:
+
+- the library: recent documents, folders, favourites and trash, and every page of a notebook drawn from its
+  handwriting. A PDF or EPUB opens in the browser, and its pages show only what was written on them,
+- devices and apps: a one-time code for a tablet or the desktop app, approving a tablet that shows a code
+  (the link a tablet gives, `/pair?code=…`, opens this page), and unpairing.
+
+The page is in [../site/](../site/). It is our own code, laid out like reMarkable's account pages and web app.
+To use reMarkable's fonts, run `node site/setup.js` from the repository root after `node desktop-app/tools/setup.js`: it copies them from your installed app into
+`site/vendor/` (git-ignored). Without them it uses your system fonts.
+
+Sign-ins are limited to 5 failures per address in ten minutes, the session cookie lasts 7 days, and a new
+password signs out every browser. Typed text and pictures in notes are not drawn yet.
 
 ## Time machine
 
@@ -109,8 +127,8 @@ the tablet unpairing itself.
 
 ## Not done yet
 
-- A web site. Pairing is command line only for now; later the server should serve its own site (the library
-  as in the app, plus pairing and other extras), after mapping the pages of reMarkable's site.
+- On the web site: typed text, pictures and templates on pages; PDF pages under the writing; importing,
+  moving, renaming and deleting files.
 - Types are not checked: Node strips them without checking.
 - Starting the server and tunnel when the computer starts.
 - The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is

@@ -9,6 +9,7 @@ decompiled/
 desktop-app/resources/
 desktop-app/reference/
 desktop-app/app.ico
+site/vendor/
 tablet/firmware/
 tablet/rootfs/
 tablet/bin/

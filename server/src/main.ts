@@ -1,5 +1,5 @@
 // Command line. Pairing and administration happen only here, on the server machine.
-import { Auth } from './auth.ts';
+import { Auth, WebLogin } from './auth.ts';
 import { loadConfig } from './config.ts';
 import { createServer } from './server.ts';
 import { Storage } from './storage.ts';
@@ -11,6 +11,7 @@ const usage = `usage: node src/main.ts <command>
   approve <code>             let in a device that shows a code (tablet)
   devices                    list paired devices
   revoke <device id>         unpair a device
+  password                   set the password of the web site (signs out every browser)
   import <folder> [--force]  fill the server from a library folder (xochitl format)
 
 Time machine. <when> is a generation from "history", a date, or "2026-12-07 14:30".
@@ -36,6 +37,42 @@ const copy = flag('--copy');
 const all = flag('--all');
 const [command, argument, second, third] = args;
 const config = loadConfig();
+/** Reads a line without showing it. Works from a pipe too (one line per question). */
+let typedAhead = '';
+function askPassword(prompt: string) {
+  return new Promise<string>((resolve) => {
+    const input = process.stdin;
+    process.stdout.write(prompt);
+    let text = '';
+    const done = () => {
+      input.off('data', onData);
+      if (input.isTTY) input.setRawMode(false);
+      input.pause();
+      process.stdout.write('\n');
+      resolve(text);
+    };
+    const onData = (chunk: Buffer | string) => {
+      const chars = [...chunk.toString()];
+      for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        if (ch === '\r' || ch === '\n' || ch === '\u0004') {
+          typedAhead = chars.slice(chars[i + 1] === '\n' && ch === '\r' ? i + 2 : i + 1).join('');
+          return done();
+        }
+        if (ch === '\u0003') process.exit(130);
+        if (ch === '\u007f' || ch === '\b') text = text.slice(0, -1);
+        else text += ch;
+      }
+    };
+    if (typedAhead.includes('\n')) { const ahead = typedAhead; typedAhead = ''; return onData(ahead); }
+    text = typedAhead;
+    typedAhead = '';
+    if (input.isTTY) input.setRawMode(true);
+    input.on('data', onData);
+    input.resume();
+  });
+}
+
 const log = (line: string) => console.log(new Date().toISOString(), line);
 
 if (command === 'serve') {
@@ -55,6 +92,15 @@ if (command === 'serve') {
       if (argument && auth.approve(argument)) console.log('approved');
       else fail('no device is waiting with that code');
       break;
+    case 'password': {
+      const password = await askPassword('new password for the web site: ');
+      if (password.length < 8) { fail('use at least 8 characters'); break; }
+      if (await askPassword('again: ') !== password) { fail('the two did not match'); break; }
+      new WebLogin(storage.db, auth).setPassword(password);
+      const scheme = /^(localhost|127\.0\.0\.1)(:|$)/.test(config.publicHost) ? 'http' : 'https';
+      console.log(`set. Sign in at ${scheme}://${config.publicHost}/`);
+      break;
+    }
     case 'devices':
       console.table(auth.devices());
       break;

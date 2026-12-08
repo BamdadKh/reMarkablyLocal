@@ -1,5 +1,6 @@
 // Pairing and tokens. The server is reachable from the internet, so nothing here trusts a client:
-// new devices need a code made or approved on the server machine, and every token is signed and revocable.
+// new devices need a code made or approved by the owner (on the server machine, or signed in to the web site),
+// and every token is signed and revocable.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import type { Config } from './config.ts';
 
 const CODE_TTL = 10 * 60;
 const USER_TTL = 3 * 3600;
+const WEB_TTL = 7 * 24 * 3600;
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -16,7 +18,7 @@ const digest = (s: string) => crypto.createHash('sha256').update(s).digest('hex'
 const randomCode = () => Array.from({ length: 8 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 const normalise = (code: string) => code.toLowerCase().replace(/[^a-z]/g, '');
 
-export interface Claims { typ: 'device' | 'user'; 'device-id': string; exp?: number; [key: string]: unknown }
+export interface Claims { typ: 'device' | 'user' | 'web'; 'device-id': string; exp?: number; [key: string]: unknown }
 
 export class Auth {
   private db: DatabaseSync;
@@ -35,18 +37,19 @@ export class Auth {
       CREATE TABLE IF NOT EXISTS oauth (device_code TEXT PRIMARY KEY, user_code TEXT UNIQUE, device_id TEXT,
         expires INTEGER, approved INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS refresh (token TEXT PRIMARY KEY, device_id TEXT);
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
     `);
   }
 
   private hmac(text: string) { return crypto.createHmac('sha256', this.secret).update(text).digest(); }
 
-  private sign(payload: object) {
+  sign(payload: object) {
     const body = `${b64(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${b64(JSON.stringify(payload))}`;
     return `${body}.${b64(this.hmac(body))}`;
   }
 
-  /** Claims of a token this server signed, that has not expired and whose device is still paired. */
-  verify(token: string, typ: Claims['typ']): Claims | null {
+  /** Claims of a token this server signed, of this type, that has not expired. */
+  signedClaims(token: string, typ: Claims['typ']): Claims | null {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const expected = this.hmac(`${parts[0]}.${parts[1]}`);
@@ -54,7 +57,13 @@ export class Auth {
     if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
     const claims: Claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
     if (claims.typ !== typ || (claims.exp !== undefined && claims.exp < now())) return null;
-    return this.active(claims['device-id']) ? claims : null;
+    return claims;
+  }
+
+  /** Claims of a device or user token whose device is still paired. */
+  verify(token: string, typ: 'device' | 'user'): Claims | null {
+    const claims = this.signedClaims(token, typ);
+    return claims && this.active(claims['device-id']) ? claims : null;
   }
 
   private active(deviceId: string) {
@@ -77,6 +86,7 @@ export class Auth {
 
   // ---- one-time codes (desktop app) ----
 
+  /** For the owner only, like approve. */
   newCode() {
     const code = randomCode();
     this.db.prepare('INSERT INTO codes (code, expires) VALUES (?, ?)').run(code, now() + CODE_TTL);
@@ -132,7 +142,12 @@ export class Auth {
     };
   }
 
-  /** Run on the server machine only: lets in the device that shows this code. */
+  /** How many tablets are waiting for approval right now. */
+  waiting() {
+    return Number(this.db.prepare('SELECT COUNT(*) AS n FROM oauth WHERE approved = 0 AND expires >= ?').get(now())!.n);
+  }
+
+  /** Lets in the device that shows this code. Only for the owner: the command line or a signed-in browser. */
   approve(userCode: string) {
     return Number(this.db.prepare('UPDATE oauth SET approved = 1 WHERE user_code = ? AND expires >= ?')
       .run(normalise(userCode), now()).changes) === 1;
@@ -166,6 +181,51 @@ export class Auth {
 
   revokeRefresh(refreshToken: string) {
     this.db.prepare('DELETE FROM refresh WHERE token = ?').run(digest(refreshToken));
+  }
+}
+
+// ---- the web site: one owner, one password, set on the server machine ----
+
+const PASSWORD_KEY = 'web-password';
+
+export function hashPassword(password: string, salt = crypto.randomBytes(16)) {
+  return `${salt.toString('hex')}:${crypto.scryptSync(password, salt, 32).toString('hex')}`;
+}
+
+export class WebLogin {
+  private db: DatabaseSync;
+  private auth: Auth;
+  constructor(db: DatabaseSync, auth: Auth) { this.db = db; this.auth = auth; }
+
+  private stored() {
+    const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(PASSWORD_KEY);
+    return row ? String(row.value) : null;
+  }
+
+  hasPassword() { return this.stored() !== null; }
+
+  /** Setting a new password also signs out every browser. */
+  setPassword(password: string) {
+    this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run(PASSWORD_KEY, hashPassword(password));
+  }
+
+  /** A session token for a correct password, otherwise null. */
+  login(password: string) {
+    const stored = this.stored();
+    if (!stored) return null;
+    const [salt, hash] = stored.split(':');
+    const expected = Buffer.from(hash, 'hex');
+    const given = Buffer.from(hashPassword(password, Buffer.from(salt, 'hex')).split(':')[1], 'hex');
+    if (!crypto.timingSafeEqual(given, expected)) return null;
+    return this.auth.sign({ typ: 'web', 'device-id': 'web', pw: salt, iat: now(), exp: now() + WEB_TTL });
+  }
+
+  /** True for a session made with the current password. */
+  check(token: string) {
+    const claims = this.auth.signedClaims(token, 'web');
+    const stored = this.stored();
+    return !!claims && !!stored && claims.pw === stored.split(':')[0];
   }
 }
 
