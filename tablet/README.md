@@ -141,8 +141,8 @@ reply, which our server sends.
 **The tablet unpairs itself if it ever reaches reMarkable while paired with your server:** reMarkable refuses
 your server's login with "401" and the tablet throws the login away. It then neither sends nor receives, with no
 clear message. This happened when an earlier install script removed the redirects for a moment with the
-interface running. The script now stops the interface first; that fix has been run on a pretend tablet only.
-A reboot (without `--persist`) or an OS update removes the redirects too. To recover: install again if the
+interface running. The script now stops the interface first; it ran cleanly on the tablet on 2026-12-08.
+A reboot (without `--persist`) or an OS update removes the redirects too. With `--persist` the tablet stayed paired through a reboot (2026-12-08). To recover: install again if the
 redirects are gone (`status` shows them), then pair the tablet again.
 
 Build it in WSL (needs rustup with the `aarch64-unknown-linux-gnu` target, and zig):
@@ -151,7 +151,7 @@ Build it in WSL (needs rustup with the `aarch64-unknown-linux-gnu` target, and z
 wsl -- bash tablet/proxy/build.sh
 ```
 
-Install, with your server's address. Without `--persist` a reboot undoes it, and unpairs the tablet:
+Install, with your server's address. Without `--persist` a reboot undoes it, and unpairs the tablet. `--persist` also writes the changes into the running slot's root filesystem (`/etc` below its temporary layer, and the unit in `/usr/lib/systemd`); `revert` undoes both:
 
 ```powershell
 wsl -- bash tablet/deploy/proxy.sh install --server https://sync.example.com
@@ -179,11 +179,11 @@ disk about 10 seconds or more after the pen lifts. Two changes get it sent while
   is saved. Asking it over D-Bus uploaded an open notebook, about a second after the save.
 
 So expect a few seconds, not instant. Edits from the desktop app show in an open notebook after a few seconds.
-**Both changes together are not confirmed on the tablet yet:** they were installed just as it unpaired itself.
-Time a stroke after the next pairing. Before them it took about 18 seconds from tablet to app.
+Timed on the tablet on 2026-12-08 with both: each stroke reached the server 2 to 4 seconds after the pen lifted
+(the page is written within 2 seconds, and the upload takes about 1.5 seconds). Before them it took about 18 seconds.
 
 ### Moving the tablet over: checklist
-Done up to step 5 on 2026-12-07; of step 6, pairing, sync both ways and version history work. Stop at the first
+Done up to step 5 on 2026-12-07; of step 6, pairing, sync both ways, version history and live sync work. Step 7 (`--persist`) done on 2026-12-08. Stop at the first
 step that fails.
 
 1. Back up, and check that a copy of the backup opens.
