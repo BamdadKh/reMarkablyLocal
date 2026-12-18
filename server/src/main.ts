@@ -1,6 +1,8 @@
 // Command line. Pairing and administration happen only here, on the server machine.
 import { Auth, WebLogin } from './auth.ts';
-import { loadConfig } from './config.ts';
+import { loadConfig, saveSetting } from './config.ts';
+import { isAddress, sendMail } from './mail.ts';
+import { Shares } from './share.ts';
 import { createServer } from './server.ts';
 import { Storage } from './storage.ts';
 import { TimeMachine } from './timemachine.ts';
@@ -14,6 +16,11 @@ const usage = `usage: node src/main.ts <command>
   revoke <device id>         unpair a device
   password                   set the password of the web site (signs out every browser)
   import <folder> [--force]  fill the server from a library folder (xochitl format)
+
+Sharing from the tablet
+  mail                       set the mail account that "send by email" uses, and test it
+  shares                     pages shared as links
+  unshare <link>             stop a link from working
 
 Time machine. <when> is a generation from "history", a date, or "2026-12-07 14:30".
 A <document> is a name, "folder/name" or the start of an id.
@@ -42,9 +49,9 @@ const copy = flag('--copy');
 const all = flag('--all');
 const [command, argument, second, third] = args;
 const config = loadConfig();
-/** Reads a line without showing it. Works from a pipe too (one line per question). */
+/** Reads a line, showing it unless it is secret. Works from a pipe too (one line per question). */
 let typedAhead = '';
-function askPassword(prompt: string) {
+function ask(prompt: string, secret = false) {
   return new Promise<string>((resolve) => {
     const input = process.stdin;
     process.stdout.write(prompt);
@@ -67,6 +74,7 @@ function askPassword(prompt: string) {
         if (ch === '\u0003') process.exit(130);
         if (ch === '\u007f' || ch === '\b') text = text.slice(0, -1);
         else text += ch;
+        if (!secret && input.isTTY) process.stdout.write(ch === '\u007f' || ch === '\b' ? '\b \b' : ch);
       }
     };
     if (typedAhead.includes('\n')) { const ahead = typedAhead; typedAhead = ''; return onData(ahead); }
@@ -98,14 +106,36 @@ if (command === 'serve') {
       else fail('no device is waiting with that code');
       break;
     case 'password': {
-      const password = await askPassword('new password for the web site: ');
+      const password = await ask('new password for the web site: ', true);
       if (password.length < 8) { fail('use at least 8 characters'); break; }
-      if (await askPassword('again: ') !== password) { fail('the two did not match'); break; }
+      if (await ask('again: ', true) !== password) { fail('the two did not match'); break; }
       new WebLogin(storage.db, auth).setPassword(password);
       const scheme = /^(localhost|127\.0\.0\.1)(:|$)/.test(config.publicHost) ? 'http' : 'https';
       console.log(`set. Sign in at ${scheme}://${config.publicHost}/`);
       break;
     }
+    case 'mail': {
+      console.log('The SMTP settings of your mail provider. With Gmail and similar, use an app password.');
+      const host = (await ask('server (for example smtp.gmail.com): ')).trim();
+      const port = Number((await ask('port [465]: ')).trim() || 465);
+      const user = (await ask('user name (your address): ')).trim();
+      const password = await ask('password: ', true);
+      if (!host || !Number.isInteger(port) || !password || !isAddress(user)) { fail('nothing saved: something is missing'); break; }
+      const smtp = { host, port, user, password };
+      await sendMail(smtp, { to: [user], subject: 'reMarkablyLocal can send mail', attachments: [],
+        html: '<p>Sharing by email from your tablet will use this account.</p>' });
+      saveSetting(config.dataDir, 'smtp', smtp);
+      console.log(`saved, and a test message was sent to ${user}. Restart the server to use it.`);
+      break;
+    }
+    case 'shares':
+      console.table(new Shares(config.dataDir).list().map((s) =>
+        ({ link: s.token, created: new Date(s.created).toLocaleString('sv'), bytes: s.size })));
+      break;
+    case 'unshare':
+      if (argument && new Shares(config.dataDir).remove(argument.replace(/^.*\/s\//, ''))) console.log('removed');
+      else fail('no such link');
+      break;
     case 'devices':
       console.table(auth.devices());
       break;

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Smtp } from './mail.ts';
 
 export interface Config {
   dataDir: string;
@@ -20,6 +21,8 @@ export interface Config {
   /** The Claude Code program, and the model it reads handwriting with. */
   claudePath: string;
   handwritingModel: string;
+  /** Your mail account, for sharing by email. Set it with "node src/main.ts mail". */
+  smtp?: Smtp;
   account: { id: string; email: string; name: string };
 }
 
@@ -44,4 +47,11 @@ export function loadConfig(dataDir = defaultDataDir()): Config {
     fs.writeFileSync(file, JSON.stringify(defaults, null, 2) + '\n');
   }
   return { ...defaults, ...JSON.parse(fs.readFileSync(file, 'utf8')), dataDir };
+}
+
+/** Changes one setting in config.json, leaving the rest as they are. */
+export function saveSetting(dataDir: string, name: keyof Config, value: unknown) {
+  const file = path.join(dataDir, 'config.json');
+  const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...settings, [name]: value }, null, 2) + '\n');
 }

@@ -13,6 +13,9 @@ import { Library } from './library.ts';
 import { buildFile, manifestText, newest, sameKey, signingKey, tabletKey } from './updates.ts';
 import { claudeRecognizer, draw, jiix, parseRequest, rawContent } from './handwriting.ts';
 import type { Recognizer } from './handwriting.ts';
+import { sendMail } from './mail.ts';
+import type { Message } from './mail.ts';
+import { SHARE_DAYS, Shares, emailFrom, pageFrom, parseForm } from './share.ts';
 
 const CRC32C_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -59,6 +62,9 @@ export function createServer(config: Config, log: (line: string) => void = () =>
   const auth = new Auth(storage.db, config);
   const notifier = new Notifier();
   const time = new TimeMachine(storage, config.schemaVersion);
+  const shares = new Shares(config.dataDir);
+  const scheme = /^(localhost|127\.0\.0\.1)(:|$)/.test(config.publicHost) ? 'http' : 'https';
+  let sharing = 0;
   const perClient = new FailureLimit(5);
   const everyone = new FailureLimit(50);
 
@@ -94,6 +100,16 @@ export function createServer(config: Config, log: (line: string) => void = () =>
   }, 2000);
   watcher.unref();
 
+  async function mail(message: Message) {
+    if (!config.smtp) throw new HttpError(503, 'no mail account: run "node src/main.ts mail" on the server');
+    try {
+      await sendMail(config.smtp, message);
+    } catch (error) {
+      log(`mail failed: ${(error as Error).message}`);
+      throw new HttpError(502, 'the mail could not be sent');
+    }
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://local');
     const path = url.pathname;
@@ -105,6 +121,16 @@ export function createServer(config: Config, log: (line: string) => void = () =>
     if (is('GET', '/discovery/v1/endpoints')) {
       const host = config.publicHost;
       return send(res, 200, { webapp: host, notifications: host, mqttbroker: host });
+    }
+    // A shared page: whoever has the link may see it, so the link is the secret.
+    const shared = /^\/s\/([A-Za-z0-9_-]{24})$/.exec(path)?.[1];
+    if (shared && (method === 'GET' || method === 'HEAD')) {
+      const picture = shares.get(shared);
+      if (!picture) return send(res, 404, 'This link has expired or was removed.');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Robots-Tag', 'noindex');
+      res.setHeader('Cache-Control', 'private, no-store');
+      return send(res, 200, picture, 'image/png');
     }
     if (await site(req, res, path)) return;
 
@@ -293,6 +319,32 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       if (/^text\/plain/.test(req.headers.accept ?? '')) return send(res, 200, text);
       const reply = request.contentType === 'Raw Content' ? rawContent(text, request) : jiix(text, request.contentType);
       return send(res, 200, reply, 'application/vnd.myscript.jiix');
+    }
+
+    if (is('POST', '/share/v1/email') || is('POST', '/share/v1/link')) {
+      const device = user();
+      // whole attachments are held in memory, so only a couple at a time
+      if (sharing >= 2) throw new HttpError(429, 'busy');
+      sharing++;
+      try {
+        const form = await parseForm(await readBody(req, config.maxBodyBytes), req.headers['content-type'] ?? '');
+        if (path === '/share/v1/email') {
+          const message = await emailFrom(form);
+          await mail(message);
+          log(`mailed ${message.attachments.length} files to ${message.to.length} recipients for ${device}`);
+          return send(res, 200, {});
+        }
+        const { picture, mailTo } = await pageFrom(form);
+        const link = `${scheme}://${config.publicHost}/s/${shares.add(picture)}`;
+        if (mailTo.length && config.smtp)
+          await mail({ to: mailTo, subject: 'A page shared from my reMarkable', attachments: [],
+            html: `<p><a href="${link}">${link}</a></p><p>The link works for ${SHARE_DAYS} days.</p>` });
+        log(`shared a page as a link for ${device}`);
+        // the field the tablet reads could not be told from its program, so both likely names are sent
+        return send(res, 200, { link, url: link });
+      } finally {
+        sharing--;
+      }
     }
 
     // Telemetry: accepted so clients stop retrying, and thrown away.

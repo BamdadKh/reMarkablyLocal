@@ -99,6 +99,23 @@ writing you convert is sent to Anthropic**, and counts against your Claude plan.
 changing the setting. If conversion stops working, look for `handwriting conversion failed` in the log: an
 expired sign-in is renewed with `claude auth login`, and `claude setup-token` gives a longer-lasting one.
 
+## Sharing from the tablet
+
+**Send by email** uses your own mail account. On the server machine, run this and answer the questions; it
+sends you a test message and saves the settings only if that works. Restart the server afterwards.
+
+```powershell
+node src/main.ts mail
+```
+
+With Gmail the server is `smtp.gmail.com`, port 465, and the password is an
+[app password](https://myaccount.google.com/apppasswords). It is stored as typed in `config.json` in the data
+folder. Your provider limits how large an attachment can be (often about 25 MB).
+
+**Share as a link** puts a picture of the page at `https://<publicHost>/s/…` for 30 days. **Anyone who has the
+link can see the page.** `node src/main.ts shares` lists them and `unshare <link>` removes one. It needs no
+mail account.
+
 ## Reach it from outside (Cloudflare Tunnel)
 
 Replace the name with your own. The domain must already be on Cloudflare.
@@ -198,5 +215,6 @@ the tablet unpairing itself.
 - Starting the server and tunnel at boot on Linux or macOS.
 - The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is
   missing (the tablet did not need it).
-- Screen share, email, integrations, search. Requests for them are logged
+- Sharing is tested against made-up requests, not yet from a tablet.
+- Screen share, integrations, search. Requests for them are logged
   as `not implemented`.
