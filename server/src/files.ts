@@ -1,4 +1,4 @@
-// Changing the library from the server: import, rename, move, trash and restore. Each change is a new
+// Changing the library from the server: new folders, import, rename, move, trash and restore. Each change is a new
 // state made the way a device makes one (the same files and index formats), so devices pick it up and
 // the history can undo it. Only the files that have to change are written; all others stay as they are.
 import crypto from 'node:crypto';
@@ -164,6 +164,26 @@ export class FileManager {
     return '';
   }
 
+  /** What the desktop app writes in the metadata of anything it has just made. */
+  private fresh(type: string, visibleName: string, parent: string): Json {
+    const now = String(Date.now());
+    return {
+      createdTime: now, deleted: false, lastModified: now, lastOpened: '', lastOpenedPage: 0,
+      metadatamodified: true, modified: true, parent, pinned: false, synced: false, type, version: 0, visibleName,
+    };
+  }
+
+  /** An empty folder in another, or in My files (''). */
+  createFolder(name: unknown, parent: string): Root & { id: string } {
+    const visibleName = cleanName(name);
+    const state = this.state();
+    this.checkTarget(state, parent);
+    const id = crypto.randomUUID();
+    const files = [this.json(`${id}.content`, { tags: [] }),
+      this.json(`${id}.metadata`, this.fresh('CollectionType', visibleName, parent))];
+    return { id, ...this.publish(state, this.document(id, files, state.schema)) };
+  }
+
   /** A new document from a PDF or EPUB, with the files the desktop app makes when it imports one. */
   import(name: unknown, parent: string, data: Buffer): Root & { id: string } {
     const visibleName = cleanName(name);
@@ -195,12 +215,7 @@ export class FileManager {
       pageTags: [],
       tags: [],
     };
-    const now = String(Date.now());
-    const metadata = {
-      createdTime: now, deleted: false, lastModified: now, lastOpened: '', lastOpenedPage: 0,
-      metadatamodified: true, modified: true, new: true, parent, pinned: false, synced: false,
-      type: 'DocumentType', version: 0, visibleName,
-    };
+    const metadata = { ...this.fresh('DocumentType', visibleName, parent), new: true };
     const files = [this.json(`${id}.content`, content), this.json(`${id}.metadata`, metadata), this.file(`${id}.${kind}`, data)];
     return { id, ...this.publish(state, this.document(id, files, state.schema)) };
   }

@@ -29,6 +29,7 @@ const ICONS = {
   open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   chevron: 'm9 6 6 6-6 6',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  newFolder: 'M2.5 5.5h7l2 2h10V19h-19zM12 10v6M9 13h6',
   upload: 'M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v5h16v-5',
   rename: 'M4 20h4L19.5 8.5l-4-4L4 16zM13.5 6.5l4 4',
   restore: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5',
@@ -374,7 +375,21 @@ function importButton(folder) {
     type: 'file', accept: '.pdf,.epub,application/pdf,application/epub+zip', multiple: true, hidden: true,
     onchange: () => importFiles([...input.files], folder),
   });
-  return [input, h('button.button', { type: 'button', onclick: () => input.click() }, icon('upload'), 'Import')];
+  return [input, h('button.button.tool', { type: 'button', title: 'Import', 'aria-label': 'Import', onclick: () => input.click() },
+    icon('upload'), h('span', {}, 'Import'))];
+}
+
+function newFolderButton(parent) {
+  const open = () => {
+    const input = h('input', { maxlength: 200, required: true, 'aria-label': 'Name', autofocus: true });
+    dialog('New folder', h('div.field', {}, input), 'Create', async () => {
+      await api('folders', { name: input.value, parent });
+      toast('Folder created.');
+      await refresh();
+    });
+  };
+  return h('button.button.tool', { type: 'button', title: 'New folder', 'aria-label': 'New folder', onclick: open },
+    icon('newFolder'), h('span', {}, 'New folder'));
 }
 
 // ---- library ----
@@ -481,7 +496,7 @@ async function libraryView(path) {
   return {
     title: folder?.name ?? 'My files',
     top: [folderId ? crumbs(items, folderId) : h('span.title', {}, 'My files'), h('span.grow'), sortButton,
-      ...(trashed ? [] : importButton(folderId))],
+      ...(trashed ? [] : [newFolderButton(folderId), ...importButton(folderId)])],
     body: h('div.scroll', {}, inside.length ? table(inside) : h('p.empty', {}, 'This folder is empty.')),
   };
 }

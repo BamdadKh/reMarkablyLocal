@@ -198,4 +198,6 @@ table.devices { width: 100%; border-collapse: collapse; }
   .shell.open .sidebar { visibility: visible; }
   .account .scroll { padding: 0 16px 32px; }
   .files .hide-small { display: none; }
+  .button.tool { flex: none; padding: 4px 11px; }
+  .button.tool span { display: none; }
 }

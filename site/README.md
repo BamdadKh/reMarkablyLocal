@@ -1,6 +1,6 @@
 # Web site
 
-The site your [server](../server/README.md) serves: your library in the browser (with importing, moving, renaming and the trash) and pairing of devices. Plain
+The site your [server](../server/README.md) serves: your library in the browser (with new folders, importing, moving, renaming and the trash) and pairing of devices. Plain
 HTML, CSS and JavaScript with no build step; the server sends these files as they are.
 
 | File | What |

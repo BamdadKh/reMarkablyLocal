@@ -42,7 +42,7 @@ server machine). Set its password first with `node src/main.ts password`. The si
 
 - the library: recent documents, folders, favourites and trash, and every page of a notebook drawn from its
   handwriting. A PDF or EPUB opens in the browser, and its pages show only what was written on them,
-- changing files: import, move, rename, trash and restore (below),
+- changing files: new folders, import, move, rename, trash and restore (below),
 - devices and apps: a one-time code for a tablet or the desktop app, approving a tablet that shows a code
   (the link a tablet gives, `/pair?code=…`, opens this page), and unpairing.
 
@@ -55,7 +55,8 @@ password signs out every browser. Typed text and pictures in notes are not drawn
 
 ### Changing files on the web site
 
-**Import** (in My files or a folder) takes PDF and EPUB files. Each folder and document has a **⋯** menu to
+In My files or a folder, **New folder** makes one there and **Import** takes PDF and EPUB files (narrow screens
+show just their icons). Each folder and document has a **⋯** menu to
 rename it, move it, or move it to the trash; in the trash, **Restore** puts it back in the folder it came from,
 or in My files if that folder is gone. Nothing can be deleted for good from the web site.
 
@@ -70,7 +71,6 @@ change is refused and you are asked to try again.
   it opens the book; until then the desktop app and the web site show none.
 - Imports from the web site have not been tried on a real tablet yet.
 - A file can be up to `maxBodyBytes` (200 MB). A Cloudflare tunnel on the free plan stops requests over 100 MB.
-- There is no button for making a new folder yet.
 
 ## Time machine
 
@@ -250,8 +250,7 @@ the tablet unpairing itself.
 
 ## Not done yet
 
-- On the web site: typed text, pictures and templates on pages; PDF pages under the writing; making folders;
-  deleting for good.
+- On the web site: typed text, pictures and templates on pages; PDF pages under the writing; deleting for good.
 - Types are not checked: Node strips them without checking.
 - Starting the server and tunnel at boot on Linux or macOS.
 - The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is
