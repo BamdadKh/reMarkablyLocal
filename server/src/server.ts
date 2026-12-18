@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createScreenshare } from './screenshare.ts';
 import { createIntegrations } from './integrations.ts';
+import { createGentree } from './gentree.ts';
 import { Library } from './library.ts';
 import { FileManager } from './files.ts';
 import { buildFile, manifestText, newest, sameKey, signingKey, tabletKey } from './updates.ts';
@@ -96,6 +97,15 @@ export function createServer(config: Config, log: (line: string) => void = () =>
     config.maxBodyBytes, clientOf, log);
 
   const screenshare = createScreenshare(notifier, config.iceServers, send, log);
+
+  const gentree = config.gentree === true ? createGentree({
+    storage, schemaVersion: config.schemaVersion, maxBodyBytes: config.maxBodyBytes, send, log,
+    committed: (generation, device) => {
+      seen = generation;
+      notifier.syncComplete(device);
+      pack();
+    },
+  }) : null;
 
   const require = (req: IncomingMessage, typ: Claims['typ']) => {
     const claims = auth.verify(bearer(req), typ);
@@ -376,6 +386,7 @@ export function createServer(config: Config, log: (line: string) => void = () =>
     }
 
     if (await screenshare(req, res, path, user)) return;
+    if (gentree && await gentree(req, res, url, user)) return;
 
     if (path.startsWith('/search/v1/')) {
       user();
