@@ -1,11 +1,25 @@
-// Draws a page of handwriting (.rm "lines" file, version 6) as SVG, for the web site.
+// Draws a page (.rm "lines" file, version 6) as SVG, for the web site: handwriting, typed text and inserted
+// pictures, over whatever background the caller gives (template or PDF page).
 // Only reading: the format is described in ../../desktop-app/src/backend/rmlines.h, which this follows.
-// Older files (version 3/5) are read too. Typed text and images are not drawn yet.
+// Older files (version 3/5) are read too.
+import { readRootText } from './rmtext.ts';
+import type { RootText } from './rmtext.ts';
+import { drawText } from './typedtext.ts';
+import type { TextFont } from './typedtext.ts';
 
 export interface Point { x: number; y: number; width: number; pressure: number; direction: number }
 export interface Stroke { tool: number; color: number; argb?: number; thickness: number; points: Point[] }
 export interface Highlight { color: number; argb?: number; rects: [number, number, number, number][] }
-export interface Scene { width: number; height: number; strokes: Stroke[]; highlights: Highlight[] }
+/** An inserted picture: the file next to the page, and x, y, u, v for each corner. */
+export interface Image { file: string; vertices: number[] }
+/** What moves a group of writing along with the typed text it is attached to. */
+export interface Anchor { id?: string; x: number }
+export interface Drawn { stroke?: Stroke; highlight?: Highlight; image?: Image; anchors: Anchor[] }
+export interface Scene {
+  width: number; height: number; strokes: Stroke[]; highlights: Highlight[];
+  items: Drawn[]; // everything visible, in the order it is drawn
+  text?: RootText;
+}
 
 export const PAGE_WIDTH = 1404;
 export const PAGE_HEIGHT = 1872;
@@ -13,7 +27,7 @@ const HEADER = 43;
 
 const Kind = { Byte1: 0x1, Byte4: 0x4, Byte8: 0x8, Length4: 0xc, Id: 0xf } as const;
 
-class Reader {
+export class Reader {
   data: Buffer;
   pos: number;
   end: number;
@@ -42,6 +56,20 @@ class Reader {
     }
     this.ok = false;
     return 0;
+  }
+  bytes(length: number) {
+    if (!this.need(length)) return Buffer.alloc(0);
+    const value = this.data.subarray(this.pos, this.pos + length);
+    this.pos += length;
+    return value;
+  }
+  string(index: number) {
+    this.begin(index);
+    const length = this.varuint();
+    this.u8();
+    const value = this.bytes(length).toString('utf8');
+    this.close();
+    return value;
   }
   rawId() { const a = this.u8(); const b = this.varuint(); return `${a}:${b}`; }
   peek(index: number, kind: number) {
@@ -82,7 +110,7 @@ class Reader {
 }
 
 interface Raw { kind: number; parent: string; id: string; left: string; right: string; deleted: boolean;
-  stroke?: Stroke; highlight?: Highlight; group?: string }
+  stroke?: Stroke; highlight?: Highlight; group?: string; asset?: string; vertices?: number[] }
 
 /** Orders one CRDT sequence by its left/right neighbours (the same rule as the desktop app). */
 function order(items: Raw[]): Raw[] {
@@ -107,8 +135,12 @@ function order(items: Raw[]): Raw[] {
   return out;
 }
 
+const emptyScene = (): Scene => ({ width: PAGE_WIDTH, height: PAGE_HEIGHT, strokes: [], highlights: [], items: [] });
+
 function readV6(data: Buffer): Scene {
-  const scene: Scene = { width: PAGE_WIDTH, height: PAGE_HEIGHT, strokes: [], highlights: [] };
+  const scene = emptyScene();
+  const anchors = new Map<string, Anchor>(); // by group id
+  const imageFiles = new Map<string, string>(); // by asset
   const r = new Reader(data, HEADER);
   const children = new Map<string, Raw[]>();
   const hidden = new Set<string>();
@@ -129,7 +161,27 @@ function readV6(data: Buffer): Scene {
       b.begin(2); b.close();
       b.begin(3); b.lww(); const visible = b.bool(2); b.close();
       if (b.ok && !visible) hidden.add(id);
-    } else if (type === 0x03 || type === 0x04 || type === 0x05) { // highlight, group, line
+      if (b.ok && b.peek(7, Kind.Length4)) {
+        b.begin(7); b.lww(); const anchor = b.id(2); b.close();
+        for (const i of [8, 9]) if (b.peek(i, Kind.Length4)) { b.begin(i); b.close(); }
+        let x = 0;
+        if (b.peek(10, Kind.Length4)) { b.begin(10); b.lww(); x = b.float(2); b.close(); }
+        anchors.set(id, { id: anchor, x });
+      }
+    } else if (type === 0x07) { // typed text
+      scene.text = readRootText(b) ?? scene.text;
+    } else if (type === 0x0e) { // which file each picture is
+      b.begin(1);
+      const count = b.varuint();
+      for (let i = 0; i < count && b.ok; i++) {
+        b.begin(0);
+        const asset = b.bytes(16).toString('hex');
+        b.begin(1); b.id(1); const file = b.string(2); b.close();
+        b.close();
+        // the name must stay inside the page folder
+        if (b.ok && /^[^./\\][^/\\]*$/.test(file)) imageFiles.set(asset, file);
+      }
+    } else if (type === 0x03 || type === 0x04 || type === 0x05 || type === 0x0f) { // highlight, group, line, picture
       const item: Raw = { kind: type, parent: b.id(1), id: b.id(2), left: b.id(3), right: b.id(4), deleted: b.int32(5) > 0 };
       if (b.ok && b.peek(6, Kind.Length4)) {
         b.begin(6);
@@ -163,6 +215,20 @@ function readV6(data: Buffer): Scene {
           if (b.peek(7, Kind.Id)) b.id(7);
           if (b.peek(8, Kind.Byte4)) stroke.argb = b.int32(8);
           item.stroke = stroke;
+        } else if (type === 0x0f) {
+          b.begin(1);
+          b.id(1);
+          const assetEnd = b.begin(2);
+          const asset = b.bytes(assetEnd - b.pos).toString('hex');
+          b.close();
+          b.close();
+          b.id(2);
+          b.begin(3);
+          const vertices: number[] = [];
+          const count = b.varuint();
+          for (let i = 0; i < count && b.ok; i++) vertices.push(b.f32());
+          b.close();
+          if (b.ok) { item.asset = asset; item.vertices = vertices; }
         } else {
           const highlight: Highlight = { color: 0, rects: [] };
           if (b.peek(2, Kind.Byte4)) b.int32(2);
@@ -178,7 +244,7 @@ function readV6(data: Buffer): Scene {
         }
         b.close();
       }
-      if (item.stroke || item.highlight || item.group || item.deleted)
+      if (item.stroke || item.highlight || item.group || item.asset || item.deleted)
         children.set(item.parent, [...(children.get(item.parent) ?? []), item]);
     } else if (type === 0x0d) { // scene info: paper size
       for (const i of [1, 2, 3]) if (b.peek(i, Kind.Length4)) { b.begin(i); b.close(); }
@@ -193,22 +259,28 @@ function readV6(data: Buffer): Scene {
     r.pos = end;
   }
 
-  const visit = (group: string, depth: number) => {
+  const visit = (group: string, depth: number, moved: Anchor[]) => {
     if (depth > 64 || hidden.has(group)) return;
+    const anchor = anchors.get(group);
+    const chain = anchor ? [...moved, anchor] : moved;
     for (const item of order(children.get(group) ?? [])) {
+      const { stroke, highlight } = item;
       if (item.deleted) continue;
-      if (item.stroke) scene.strokes.push(item.stroke);
-      else if (item.highlight) scene.highlights.push(item.highlight);
-      else if (item.group) visit(item.group, depth + 1);
+      if (stroke) { scene.strokes.push(stroke); scene.items.push({ stroke, anchors: chain }); }
+      else if (highlight) { scene.highlights.push(highlight); scene.items.push({ highlight, anchors: chain }); }
+      else if (item.asset) {
+        const file = imageFiles.get(item.asset);
+        if (file) scene.items.push({ image: { file, vertices: item.vertices! }, anchors: chain });
+      } else if (item.group) visit(item.group, depth + 1, chain);
     }
   };
-  visit('0:1', 0);
+  visit('0:1', 0, []);
   return scene;
 }
 
 /** Versions 3 and 5: layers of strokes, x from 0 to 1404 (moved to the centred coordinates of version 6). */
 function readV5(data: Buffer, version: number): Scene {
-  const scene: Scene = { width: PAGE_WIDTH, height: PAGE_HEIGHT, strokes: [], highlights: [] };
+  const scene = emptyScene();
   const r = new Reader(data, HEADER);
   const layers = r.u32();
   for (let l = 0; l < layers && r.ok; l++) {
@@ -230,7 +302,7 @@ function readV5(data: Buffer, version: number): Scene {
         const pressure = r.f32();
         stroke.points.push({ x, y, width, pressure, direction });
       }
-      if (r.ok) scene.strokes.push(stroke);
+      if (r.ok) { scene.strokes.push(stroke); scene.items.push({ stroke, anchors: [] }); }
     }
   }
   return scene;
@@ -241,7 +313,7 @@ export function readScene(data: Buffer): Scene {
   const version = Number(/version=(\d)/.exec(head)?.[1] ?? 0);
   if (version === 6) return readV6(data);
   if (version === 3 || version === 5) return readV5(data, version);
-  return { width: PAGE_WIDTH, height: PAGE_HEIGHT, strokes: [], highlights: [] };
+  return emptyScene();
 }
 
 // ---- drawing ----
@@ -305,17 +377,86 @@ function strokeSvg(s: Stroke): string {
     [...segments].map(([w, d]) => `<path stroke-width="${w}" d="${d.join('')}"/>`).join('') + '</g>';
 }
 
+export interface Drawing {
+  width?: number; // the paper, when it is not the one the writing names (a PDF page has its own size)
+  height?: number;
+  /** What lies under everything, as SVG in page units; given the size of the finished page. */
+  background?: (width: number, height: number) => string;
+  /** The bytes of a picture file on this page. */
+  image?: (file: string) => Buffer | undefined;
+  font?: TextFont;
+}
+
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+
+const imageType = (data: Buffer) => (data.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) ? 'image/png'
+  : data[0] === 0xff && data[1] === 0xd8 ? 'image/jpeg' : null);
+
+/** The corners of a picture: three of them place it. */
+function corners(v: number[]) {
+  if (v.length < 16 || !v.every(Number.isFinite)) return null;
+  return [0, 4, 8, 12].map((i) => ({ x: v[i], y: v[i + 1], u: v[i + 2], v: v[i + 3] }));
+}
+
+function imageSvg(image: Image, data: Buffer | undefined): string {
+  const points = corners(image.vertices);
+  if (!points) return '';
+  const [p, q, r] = points;
+  const det = (q.u - p.u) * (r.v - p.v) - (r.u - p.u) * (q.v - p.v);
+  const type = data && data.length <= MAX_IMAGE_BYTES ? imageType(data) : null;
+  if (!type || !det) { // not here (yet): show where it goes
+    const xs = points.map((c) => c.x);
+    const ys = points.map((c) => c.y);
+    const [x, y] = [Math.min(...xs), Math.min(...ys)];
+    return `<rect x="${n(x)}" y="${n(y)}" width="${n(Math.max(...xs) - x)}" height="${n(Math.max(...ys) - y)}" ` +
+      'fill="none" stroke="#808080" stroke-width="2" stroke-dasharray="12 8"/>';
+  }
+  // The matrix taking the picture's own 0..1 square (u, v) to the page.
+  const solve = (p0: number, p1: number, p2: number) => {
+    const a = ((p1 - p0) * (r.v - p.v) - (p2 - p0) * (q.v - p.v)) / det;
+    const c = ((p2 - p0) * (q.u - p.u) - (p1 - p0) * (r.u - p.u)) / det;
+    return [a, c, p0 - a * p.u - c * p.v];
+  };
+  const [a, c, e] = solve(p.x, q.x, r.x);
+  const [b, d, f] = solve(p.y, q.y, r.y);
+  return `<image width="1" height="1" preserveAspectRatio="none" transform="matrix(${[a, b, c, d, e, f].map(n).join(' ')})" ` +
+    `href="data:${type};base64,${data!.toString('base64')}"/>`;
+}
+
+function highlightSvg(h: Highlight): string {
+  const color = h.argb !== undefined ? hex(h.argb) : HIGHLIGHTER[h.color] ?? '#ffed75';
+  return h.rects.map(([x, y, w, hh]) => `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(hh)}" fill="${color}" ` +
+    'fill-opacity="0.45" style="mix-blend-mode:multiply"/>').join('');
+}
+
 /** The page as an SVG document, in page units. A page that was written past its bottom grows to fit. */
-export function sceneSvg(scene: Scene): string {
-  let bottom = scene.height;
-  for (const s of scene.strokes) for (const p of s.points) bottom = Math.max(bottom, p.y + p.width + 20);
-  const height = Math.ceil(bottom);
-  const left = -scene.width / 2;
-  const highlights = scene.highlights.map((h) => {
-    const color = h.argb !== undefined ? hex(h.argb) : HIGHLIGHTER[h.color] ?? '#ffed75';
-    return h.rects.map(([x, y, w, hh]) =>
-      `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(hh)}" fill="${color}" fill-opacity="0.45"/>`).join('');
+export function sceneSvg(scene: Scene, drawing: Drawing = {}): string {
+  const width = drawing.width ?? scene.width;
+  const text = scene.text && drawText(scene.text, drawing.font);
+  let bottom = drawing.height ?? scene.height;
+  if (text?.svg) bottom = Math.max(bottom, text.bottom + 20);
+
+  const body = scene.items.map(({ stroke, highlight, image, anchors }) => {
+    let dx = 0;
+    let dy = 0;
+    for (const anchor of anchors) {
+      dx += anchor.x;
+      if (anchor.id !== undefined && text) dy += text.anchorY(anchor.id);
+    }
+    let svg = '';
+    if (stroke) {
+      for (const p of stroke.points) bottom = Math.max(bottom, p.y + dy + p.width + 20);
+      svg = strokeSvg(stroke);
+    } else if (highlight) {
+      svg = highlightSvg(highlight);
+    } else if (image) {
+      for (const corner of corners(image.vertices) ?? []) bottom = Math.max(bottom, corner.y + dy);
+      svg = imageSvg(image, drawing.image?.(image.file));
+    }
+    return svg && (dx || dy) ? `<g transform="translate(${n(dx)} ${n(dy)})">${svg}</g>` : svg;
   }).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(left)} 0 ${scene.width} ${height}" ` +
-    `width="${scene.width}" height="${height}">${highlights}${scene.strokes.map(strokeSvg).join('')}</svg>`;
+
+  const height = Math.ceil(bottom);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(-width / 2)} 0 ${n(width)} ${height}" ` +
+    `width="${n(width)}" height="${height}">${drawing.background?.(width, height) ?? ''}${text?.svg ?? ''}${body}</svg>`;
 }

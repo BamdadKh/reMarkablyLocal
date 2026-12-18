@@ -369,7 +369,7 @@ async function documentView(id) {
   };
   const setZoom = (z) => { zoom = Math.min(4, Math.max(0.4, z)); applyZoom(); };
   const reader = h('div.reader', {},
-    doc.kind === 'pdf' || doc.kind === 'epub'
+    (doc.kind === 'pdf' || doc.kind === 'epub') && !doc.background
       ? h('p.notice', {}, `Pages show your writing only. Open the ${doc.kind.toUpperCase()} to read the pages it was written on.`) : null,
     total ? pages : h('p.empty', {}, 'This document has no pages.'));
   const controls = [pageNo,

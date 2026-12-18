@@ -1,7 +1,19 @@
 // The current library as the web site shows it: folders, documents and their pages. Read only.
+import fs from 'node:fs';
+import path from 'node:path';
 import { DOC_TYPE } from './storage.ts';
 import type { IndexEntry, Storage } from './storage.ts';
-import { readScene, sceneSvg } from './rmscene.ts';
+import { PAGE_HEIGHT, PAGE_WIDTH, readScene, sceneSvg } from './rmscene.ts';
+import type { Drawing } from './rmscene.ts';
+import type { PdfPages } from './pdfpages.ts';
+import { loadTemplate, templateSvg } from './templates.ts';
+import { readFont } from './typedtext.ts';
+import type { FontFace, TextFont } from './typedtext.ts';
+
+/** A PDF page is its size in points times this, in page units (as the desktop app has it). */
+const PDF_SCALE = 227 / 72;
+
+interface Page { id: string; template: string; source: number } // source: page of the PDF, -1 for none
 
 export interface Item {
   id: string;
@@ -27,7 +39,26 @@ export class Library {
   private storage: Storage;
   private cache = new Map<string, Parsed>(); // by index hash: a document's index never changes under its hash
 
-  constructor(storage: Storage) { this.storage = storage; }
+  private pdfs: PdfPages;
+  private templates?: string;
+  private font: TextFont = {}; // typed text
+  private sans?: FontFace; // the words printed on templates
+
+  /** assets: the folder site/setup.js fills (fonts and templates); what is not there is drawn without. */
+  constructor(storage: Storage, { assets, pdfs }: { assets?: string; pdfs: PdfPages }) {
+    this.storage = storage;
+    this.pdfs = pdfs;
+    if (!assets) return;
+    this.templates = path.join(assets, 'templates');
+    const face = (name: string) => {
+      for (const type of ['ttf', 'otf']) {
+        try { return readFont(fs.readFileSync(path.join(assets, `${name}.${type}`))) ?? undefined; } catch { /* absent */ }
+      }
+      return undefined;
+    };
+    this.font = { regular: face('serif'), bold: face('serif-bold') };
+    this.sans = face('sans');
+  }
 
   private parse(entry: IndexEntry): Parsed {
     const cached = this.cache.get(entry.hash);
@@ -60,6 +91,24 @@ export class Library {
     const parsed = { item, files, content, deleted: metadata.deleted === true };
     this.cache.set(entry.hash, parsed);
     return parsed;
+  }
+
+  /** Page order, and for each page the template or the page of the PDF under it. */
+  private pages({ item, content, files }: Parsed): Page[] {
+    const imported = item.kind === 'pdf' || item.kind === 'epub';
+    type CPage = { id: string; template?: { value?: unknown }; redir?: { value?: unknown } };
+    const cPages = (content.cPages as { pages?: CPage[] } | undefined)?.pages;
+    const byId = new Map((Array.isArray(cPages) ? cPages : []).map((p) => [p.id, p]));
+    const map = Array.isArray(content.redirectionPageMap) ? content.redirectionPageMap : [];
+    const pagedata = files.find((f) => f.name === `${item.id}.pagedata`);
+    const names = pagedata && this.storage.has(pagedata.hash) ? this.storage.get(pagedata.hash).toString('utf8').split('\n') : [];
+    return this.pageIds(content).map((id, index) => {
+      const page = byId.get(id);
+      const source = page ? Number(page.redir?.value ?? -1)
+        : map.length ? Number(map[index] ?? -1) : imported ? index : -1;
+      const template = page ? String(page.template?.value ?? '') : (names[index] ?? '').trim();
+      return { id, template, source: imported && Number.isInteger(source) && source >= 0 ? source : -1 };
+    });
   }
 
   private pageIds(content: Record<string, unknown>): string[] {
@@ -101,7 +150,10 @@ export class Library {
       thumbnail: files.some((f) => f.name === `${id}.thumbnails/${page}.png`),
     }));
     const original = files.find((f) => f.name === `${id}.${item.kind}`);
-    return { ...item, pageList: pages, original: !!original && (item.kind === 'pdf' || item.kind === 'epub') };
+    const imported = item.kind === 'pdf' || item.kind === 'epub';
+    // whether the pages of an imported document can be shown; the tablet syncs an EPUB laid out as a PDF too
+    const background = this.pdfs.available && files.some((f) => f.name === `${id}.pdf`);
+    return { ...item, pageList: pages, original: !!original && imported, background };
   }
 
   private file(id: string, name: string) {
@@ -111,10 +163,30 @@ export class Library {
     return this.storage.get(file.hash);
   }
 
-  /** The writing on a page as SVG; a blank page when there is none. */
-  pageSvg(id: string, page: string) {
-    const data = this.file(id, `${id}/${page}.rm`);
-    return sceneSvg(readScene(data ?? Buffer.alloc(0)));
+  /** A page as SVG: its template or PDF page, typed text, pictures and writing. */
+  async pageSvg(id: string, page: string) {
+    const document = this.find(id);
+    const info = this.pages(document).find((p) => p.id === page);
+    const scene = readScene(this.file(id, `${id}/${page}.rm`) ?? Buffer.alloc(0));
+    const drawing: Drawing = { font: this.font, image: (file) => this.file(id, `${id}/${page}/${file}`) ?? undefined };
+
+    if (info && info.source >= 0) {
+      const pdf = document.files.find((f) => f.name === `${id}.pdf`);
+      const sheet = pdf && this.storage.has(pdf.hash)
+        ? await this.pdfs.page(pdf.hash, () => this.storage.get(pdf.hash), info.source) : null;
+      const width = sheet ? sheet.width * PDF_SCALE : PAGE_WIDTH;
+      const height = sheet ? sheet.height * PDF_SCALE : PAGE_HEIGHT;
+      drawing.width = width;
+      drawing.height = height;
+      if (sheet) {
+        drawing.background = () => `<image x="${-width / 2}" y="0" width="${width}" height="${height}" ` +
+          `preserveAspectRatio="none" href="data:image/png;base64,${sheet.png.toString('base64')}"/>`;
+      }
+    } else if (info) {
+      const template = loadTemplate(info.template, this.templates);
+      if (template) drawing.background = (width, height) => templateSvg(template, width, height, this.sans);
+    }
+    return sceneSvg(scene, drawing);
   }
 
   thumbnail(id: string, page: string) { return this.file(id, `${id}.thumbnails/${page}.png`); }
