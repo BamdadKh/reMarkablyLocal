@@ -1,12 +1,15 @@
 // The web site, for the owner only, behind a password set on the server machine (node src/main.ts password):
-// the library (browse folders, read notebooks and PDFs) and pairing (codes, approving tablets, unpairing).
+// the library (browse folders, read notebooks and PDFs; import, rename, move, trash) and pairing (codes, approving tablets, unpairing).
 // The pages are in the top-level site/ folder; it is our own page, laid out like reMarkable's web app and account pages.
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { FailureLimit, WebLogin } from './auth.ts';
 import type { Auth } from './auth.ts';
-import { HttpError, readJson } from './http.ts';
+import { FileError } from './files.ts';
+import type { FileManager } from './files.ts';
+import { HttpError, readBody, readJson } from './http.ts';
 import type { Library } from './library.ts';
+import type { Root } from './storage.ts';
 
 const COOKIE = 'rml_session';
 // Addresses the page answers to. The /device ones are those of reMarkable's account site, which the apps link to.
@@ -16,6 +19,8 @@ const TYPES: Record<string, string> = { woff2: 'font/woff2', woff: 'font/woff', 
 const folder = new URL('../../site/', import.meta.url);
 const read = (name: string) => fs.readFileSync(new URL(name, folder));
 const ID = '[0-9a-zA-Z-]{1,64}';
+// types no HTML form can send, so another site cannot make a browser send one without asking first
+const UPLOADS = /^application\/(pdf|epub\+zip|octet-stream)\b/;
 
 const HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -41,11 +46,46 @@ function cookie(req: IncomingMessage, value: string, maxAge: number) {
   return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${local(req) ? '' : '; Secure'}`;
 }
 
-export function createSite(auth: Auth, web: WebLogin, library: Library, clientOf: (req: IncomingMessage) => string,
+export function createSite(auth: Auth, web: WebLogin, library: Library, files: FileManager,
+  changed: (root: Root) => void, maxUpload: number, clientOf: (req: IncomingMessage) => string,
   log: (line: string) => void) {
   const pages = { html: read('index.html'), js: read('site.js'), css: read('site.css') };
   const perClient = new FailureLimit(5);
   const everyone = new FailureLimit(30);
+  let uploading = 0;
+
+  /** Makes a change to the library and tells the devices; a change that found nothing to do tells no one. */
+  function change<T extends Root | null>(what: () => T): T {
+    let root: T;
+    try {
+      root = what();
+    } catch (error) {
+      if (error instanceof FileError) throw new HttpError(error.status, error.message);
+      throw error;
+    }
+    if (root) changed(root);
+    return root;
+  }
+
+  /** A PDF or EPUB as the request body; its name and folder come in headers. */
+  async function upload(req: IncomingMessage) {
+    if (Number(req.headers['content-length'] ?? 0) > maxUpload) throw new HttpError(413, 'That file is too large.');
+    // whole files are held in memory, so only a couple at a time
+    if (uploading >= 2) throw new HttpError(429, 'Busy with other imports. Try again in a moment.');
+    uploading++;
+    try {
+      let name: string;
+      try { name = decodeURIComponent(String(req.headers['x-file-name'] ?? '')); }
+      catch { throw new HttpError(400, 'bad file name'); }
+      const parent = String(req.headers['x-folder'] ?? '');
+      const data = await readBody(req, maxUpload);
+      const { id } = change(() => files.import(name, parent, data));
+      log(`imported ${data.length} bytes on the web site as ${id}`);
+      return { id };
+    } finally {
+      uploading--;
+    }
+  }
 
   /** Handles the request if it belongs to the site; false otherwise. */
   return async function site(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
@@ -110,10 +150,16 @@ export function createSite(auth: Auth, web: WebLogin, library: Library, clientOf
     }
 
     if (method !== 'POST') throw new HttpError(405, 'method not allowed');
-    // A form on another site cannot send JSON, and a fetch from one is stopped by the Origin check.
-    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'JSON only');
+    // A form on another site cannot send JSON or a file type, and a fetch from one is stopped by the Origin check.
+    const importing = action === 'import';
+    if (!(importing ? UPLOADS : /^application\/json\b/).test(req.headers['content-type'] ?? ''))
+      throw new HttpError(415, importing ? 'PDF or EPUB only' : 'JSON only');
     const origin = req.headers.origin;
     if (origin && new URL(origin).host !== req.headers.host) throw new HttpError(403, 'wrong origin');
+    if (importing) {
+      if (!signedIn) throw new HttpError(401, 'Sign in first.');
+      return reply(res, 200, await upload(req)), true;
+    }
     const body = await readJson(req);
 
     if (action === 'login') {
@@ -142,6 +188,16 @@ export function createSite(auth: Auth, web: WebLogin, library: Library, clientOf
     if (action === 'code') {
       log('desktop pairing code made on the web site');
       return reply(res, 200, { code: auth.newCode(), expiresIn: 600 }), true;
+    }
+    const edit = new RegExp(`^documents/(${ID})/(rename|move|trash|restore)$`).exec(action);
+    if (edit) {
+      const [, id, what] = edit;
+      if (what === 'move' && typeof body.parent !== 'string') throw new HttpError(400, 'parent is required');
+      const root = change(() => what === 'rename' ? files.rename(id, body.name)
+        : what === 'move' ? files.move(id, body.parent as string)
+        : what === 'trash' ? files.trash(id) : files.restore(id));
+      if (root) log(`${what} ${id} on the web site`);
+      return reply(res, 200, {}), true;
     }
     if (action === 'revoke') {
       if (typeof body.id !== 'string' || !auth.revoke(body.id)) throw new HttpError(404, 'No such device.');

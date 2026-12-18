@@ -13,6 +13,7 @@ import { createSite } from './site.ts';
 import { createScreenshare } from './screenshare.ts';
 import { createIntegrations } from './integrations.ts';
 import { Library } from './library.ts';
+import { FileManager } from './files.ts';
 import { buildFile, manifestText, newest, sameKey, signingKey, tabletKey } from './updates.ts';
 import { claudeRecognizer, draw, jiix, parseRequest, rawContent } from './handwriting.ts';
 import type { Recognizer } from './handwriting.ts';
@@ -78,7 +79,14 @@ export function createServer(config: Config, log: (line: string) => void = () =>
     String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress);
 
   const web = new WebLogin(storage.db, auth);
-  const site = createSite(auth, web, new Library(storage), clientOf, log);
+  // a change made on the web site reaches the devices like one from any of them
+  const changed = (root: { generation: number }) => {
+    seen = root.generation;
+    notifier.syncComplete('web');
+    pack();
+  };
+  const site = createSite(auth, web, new Library(storage), new FileManager(storage, config.schemaVersion), changed,
+    config.maxBodyBytes, clientOf, log);
 
   const screenshare = createScreenshare(notifier, config.iceServers, send, log);
 
