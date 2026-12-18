@@ -18,6 +18,8 @@ export interface Config {
   /** Sync index format offered to clients (3 or 4). */
   schemaVersion: number;
   maxBodyBytes: number;
+  /** Also answer /gentree/v1, the newer sync protocol. Untested against a real client. */
+  gentree: boolean;
   /** 'claude' turns on handwriting conversion, which sends the converted writing to Anthropic. */
   handwriting: 'off' | 'claude';
   /** The Claude Code program, and the model it reads handwriting with. */
@@ -40,6 +42,7 @@ export function loadConfig(dataDir = defaultDataDir()): Config {
     tectonic: 'eu',
     schemaVersion: 3,
     maxBodyBytes: 200 * 1024 * 1024,
+    gentree: false,
     handwriting: 'off' as const,
     claudePath: 'claude',
     handwritingModel: 'sonnet',

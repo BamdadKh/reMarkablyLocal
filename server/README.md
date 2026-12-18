@@ -116,6 +116,13 @@ folder. Your provider limits how large an attachment can be (often about 25 MB).
 link can see the page.** `node src/main.ts shares` lists them and `unshare <link>` removes one. It needs no
 mail account.
 
+## Gentree (off)
+
+reMarkable's programs also hold a second, newer sync protocol, `/gentree/v1`. The server can answer it over the
+same library if `config.json` says `"gentree": true` (then restart). **Leave it off.** No tablet or app is known
+to use it, nothing the server sends switches one to it, and it has never met a real client:
+[what is known and guessed](../tablet/docs/gentree.md).
+
 ## Screen share
 
 The server only introduces the two sides (`/screenshare/v1`, answered on the notification socket): the tablet opens a
@@ -234,8 +241,8 @@ the tablet unpairing itself.
   moving, renaming and deleting files.
 - Types are not checked: Node strips them without checking.
 - Starting the server and tunnel at boot on Linux or macOS.
-- The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is
-  missing (the tablet did not need it).
+- The replies to `check-files` and `missing` are inferred from the tablet's programs.
+- `/gentree/v1` is untested against a real client (see above).
 - Sharing is tested against made-up requests, not yet from a tablet.
 - Integrations, search. Requests for them are logged
   as `not implemented`.
