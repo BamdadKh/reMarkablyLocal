@@ -57,7 +57,9 @@ export function createSite(auth: Auth, web: WebLogin, library: Library, clientOf
     const vendor = /^\/site\/vendor\/([\w.-]{1,80})\.(woff2|woff|ttf|otf)$/.exec(path);
     if (method === 'GET' && vendor) {
       let data: Buffer;
-      try { data = read(`vendor/${vendor[1]}.${vendor[2]}`); } catch { throw new HttpError(404, 'not found'); }
+      try { data = read(`vendor/${vendor[1]}.${vendor[2]}`); }
+      // Without this Cloudflare has browsers remember a missing font for hours.
+      catch { return reply(res, 404, 'not found', 'text/plain', { 'Cache-Control': 'no-store' }), true; }
       return reply(res, 200, data, TYPES[vendor[2]], { 'Cache-Control': 'max-age=86400' }), true;
     }
     if (!path.startsWith('/site/api/')) return false;

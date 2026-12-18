@@ -1,7 +1,7 @@
 /* reMarkablyLocal web site. Our own styles, laid out after reMarkable's web app and account pages. */
 /* site/setup.js copies these from your own desktop app; without them the system fonts below are used */
-@font-face { font-family: 'RML Sans'; src: url(/site/vendor/sans.ttf), url(/site/vendor/sans.otf); font-display: swap; }
-@font-face { font-family: 'RML Serif'; src: url(/site/vendor/serif.ttf), url(/site/vendor/serif.otf); font-display: swap; }
+@font-face { font-family: 'RML Sans'; src: url(/site/vendor/sans.ttf?v=2), url(/site/vendor/sans.otf?v=2); font-display: swap; }
+@font-face { font-family: 'RML Serif'; src: url(/site/vendor/serif.ttf?v=2), url(/site/vendor/serif.otf?v=2); font-display: swap; }
 
 :root {
   --ink: #211e1c;
