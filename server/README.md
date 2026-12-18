@@ -82,6 +82,31 @@ difference to the newer one (zstd), and read back to check it before the full co
 61 versions of a 200 KB page next to a 500 KB PDF take under 1.4 MB instead of over 12 MB. The data folder
 still only grows.
 
+## Integrations
+
+The tablet can browse a folder on the server machine, import from it and export to it. Name the folders in
+`config.json` (absolute paths) and restart the server:
+
+```json
+"integrations": [
+  { "name": "Shelf", "provider": "folder", "path": "C:/Users/you/Documents/Shelf" }
+]
+```
+
+PDF, EPUB and `.rmdoc` files are listed. Exports arrive as new files and never replace one. Nothing outside
+the folder can be reached, and links inside it are not followed. Do not name a folder that holds anything
+you would not hand to a paired device.
+
+Google Drive, Dropbox and OneDrive are not built. Each would be one more `StorageProvider` in
+[src/integrations.ts](src/integrations.ts), and first needs an app that you register yourself: a Google Cloud
+project with the Drive API and an OAuth client, an app in Dropbox's App Console, or an app registration in
+Microsoft Entra. Messaging and calendar integrations are not planned.
+
+The requests were read from the tablet's programs and **have not yet been tried with a tablet**. To check:
+that the folder appears in the sidebar; browsing into subfolders; importing each file type; exporting (the
+program appears to send `POST …/files/<folder>?name=…&fileType=pdf` with the file as the body); and what the
+tablet shows for thumbnails, which are sent empty.
+
 ## Handwriting conversion
 
 "Convert to text" on the tablet can be answered by the server, using
@@ -237,5 +262,5 @@ the tablet unpairing itself.
 - The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is
   missing (the tablet did not need it).
 - Sharing is tested against made-up requests, not yet from a tablet.
-- Integrations, search. Requests for them are logged
+- Search. Requests for them are logged
   as `not implemented`.
