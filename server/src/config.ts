@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Smtp } from './mail.ts';
 
 import type { IceServer } from './screenshare.ts';
+import type { IntegrationConfig } from './integrations.ts';
 
 export interface Config {
   dataDir: string;
@@ -28,6 +29,8 @@ export interface Config {
   account: { id: string; email: string; name: string };
   /** STUN or TURN servers offered to screen share. None: it works on one network only. */
   iceServers: IceServer[];
+  /** Places the tablet may browse, import from and export to. */
+  integrations: IntegrationConfig[];
 }
 
 export const defaultDataDir = () => process.env.RML_DATA ?? path.join(os.homedir(), 'reMarkablyLocal-server');
@@ -45,6 +48,7 @@ export function loadConfig(dataDir = defaultDataDir()): Config {
     handwritingModel: 'sonnet',
     account: { id: 'local|owner', email: 'owner@localhost', name: 'Owner' },
     iceServers: [],
+    integrations: [],
   };
   const file = path.join(dataDir, 'config.json');
   if (!fs.existsSync(file)) {

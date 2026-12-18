@@ -10,6 +10,7 @@ import { TimeMachine } from './timemachine.ts';
 import { HttpError, SMALL_BODY, readBody, readJson } from './http.ts';
 import { createSite } from './site.ts';
 import { createScreenshare } from './screenshare.ts';
+import { createIntegrations } from './integrations.ts';
 import { Library } from './library.ts';
 import { buildFile, manifestText, newest, sameKey, signingKey, tabletKey } from './updates.ts';
 import { claudeRecognizer, draw, jiix, parseRequest, rawContent } from './handwriting.ts';
@@ -66,6 +67,7 @@ export function createServer(config: Config, log: (line: string) => void = () =>
   const shares = new Shares(config.dataDir);
   const scheme = /^(localhost|127\.0\.0\.1)(:|$)/.test(config.publicHost) ? 'http' : 'https';
   let sharing = 0;
+  const integrations = createIntegrations(config, log);
   const perClient = new FailureLimit(5);
   const everyone = new FailureLimit(50);
 
@@ -259,6 +261,12 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       user();
       const root = storage.root();
       return send(res, 200, { hashes: root ? storage.missingFrom(root.hash) : [] });
+    }
+
+    if (path.startsWith('/integrations/v2/')) {
+      user();
+      const reply = await integrations(req, url);
+      if (reply) return send(res, 200, reply);
     }
 
     // Version history, our own addition (used by the desktop app).
