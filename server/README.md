@@ -82,6 +82,23 @@ difference to the newer one (zstd), and read back to check it before the full co
 61 versions of a 200 KB page next to a 500 KB PDF take under 1.4 MB instead of over 12 MB. The data folder
 still only grows.
 
+## Handwriting conversion
+
+"Convert to text" on the tablet can be answered by the server, using
+[Claude Code](https://claude.com/claude-code) installed and signed in on the server machine. It is off unless
+`config.json` says:
+
+```json
+"handwriting": "claude",
+"claudePath": "claude",
+"handwritingModel": "haiku"
+```
+
+The server draws the strokes into a picture and has Claude read it, with no tools and nothing saved. **The
+writing you convert is sent to Anthropic**, and counts against your Claude plan. Restart the server after
+changing the setting. If conversion stops working, look for `handwriting conversion failed` in the log: an
+expired sign-in is renewed with `claude auth login`, and `claude setup-token` gives a longer-lasting one.
+
 ## Reach it from outside (Cloudflare Tunnel)
 
 Replace the name with your own. The domain must already be on Cloudflare.
@@ -156,5 +173,5 @@ the tablet unpairing itself.
 - Starting the server and tunnel at boot on Linux or macOS.
 - The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is
   missing (the tablet did not need it).
-- Screen share, handwriting conversion, email, integrations, search. Requests for them are logged
+- Screen share, email, integrations, search. Requests for them are logged
   as `not implemented`.

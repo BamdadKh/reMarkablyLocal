@@ -10,6 +10,8 @@ import { TimeMachine } from './timemachine.ts';
 import { HttpError, SMALL_BODY, readBody, readJson } from './http.ts';
 import { createSite } from './site.ts';
 import { Library } from './library.ts';
+import { claudeRecognizer, draw, jiix, parseRequest } from './handwriting.ts';
+import type { Recognizer } from './handwriting.ts';
 
 const CRC32C_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -48,7 +50,10 @@ function send(res: ServerResponse, status: number, body: unknown = '', type?: st
 
 const bearer = (req: IncomingMessage) => /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? '';
 
-export function createServer(config: Config, log: (line: string) => void = () => {}) {
+export function createServer(config: Config, log: (line: string) => void = () => {},
+  recognize: Recognizer | null = config.handwriting === 'claude'
+    ? claudeRecognizer(config.claudePath, config.handwritingModel) : null) {
+  let converting = 0;
   const storage = new Storage(config.dataDir);
   const auth = new Auth(storage.db, config);
   const notifier = new Notifier();
@@ -250,6 +255,27 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       notifier.syncComplete('server'); // every device, the asking one included
       pack();
       return send(res, 200, { generation: String(result.generation), restored: result.restored });
+    }
+
+    if (recognize && is('POST', '/convert/v1/handwriting')) {
+      const device = user();
+      const request = parseRequest(await readJson(req, 16 * 1024 * 1024));
+      if (converting >= 2) throw new HttpError(429, 'busy');
+      converting++;
+      const started = Date.now();
+      let text;
+      try {
+        text = await recognize(draw(request.strokes), request);
+      } catch (error) {
+        log(`handwriting conversion failed: ${(error as Error).message}`);
+        throw new HttpError(502, 'conversion failed');
+      } finally {
+        converting--;
+      }
+      log(`converted ${request.strokes.length} strokes (${request.contentType}, ${request.lang}) ` +
+        `for ${device} in ${Date.now() - started} ms`);
+      if (/^text\/plain/.test(req.headers.accept ?? '')) return send(res, 200, text);
+      return send(res, 200, jiix(text, request.contentType), 'application/vnd.myscript.jiix');
     }
 
     // Telemetry: accepted so clients stop retrying, and thrown away.

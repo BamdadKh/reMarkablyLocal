@@ -15,6 +15,11 @@ export interface Config {
   /** Sync index format offered to clients (3 or 4). */
   schemaVersion: number;
   maxBodyBytes: number;
+  /** 'claude' turns on handwriting conversion, which sends the converted writing to Anthropic. */
+  handwriting: 'off' | 'claude';
+  /** The Claude Code program, and the model it reads handwriting with. */
+  claudePath: string;
+  handwritingModel: string;
   account: { id: string; email: string; name: string };
 }
 
@@ -28,6 +33,9 @@ export function loadConfig(dataDir = defaultDataDir()): Config {
     tectonic: 'eu',
     schemaVersion: 3,
     maxBodyBytes: 200 * 1024 * 1024,
+    handwriting: 'off' as const,
+    claudePath: 'claude',
+    handwritingModel: 'haiku',
     account: { id: 'local|owner', email: 'owner@localhost', name: 'Owner' },
   };
   const file = path.join(dataDir, 'config.json');
