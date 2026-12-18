@@ -7,11 +7,14 @@ function Write-Log($line) { "$(Get-Date -Format s) $line" | Add-Content -Encodin
 # The checkout may have been cloned by an administrator, which git otherwise refuses for the plain task.
 function Invoke-Git { git -C $root -c "safe.directory=$($root -replace '\\', '/')" @args }
 
+# Whatever happens to the pull, what is checked out gets built for your devices (build.ps1 skips what is done).
+function Invoke-Build { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1') }
+
 Invoke-Git fetch --quiet origin main
 if ($LASTEXITCODE) { Write-Log 'fetch failed'; return }
 $old = Invoke-Git rev-parse HEAD
 $new = Invoke-Git rev-parse origin/main
-if ($old -eq $new) { return }
+if ($old -eq $new) { Invoke-Build; return }
 if ((Invoke-Git rev-parse --abbrev-ref HEAD) -ne 'main' -or (Invoke-Git status --porcelain --untracked-files=no)) {
     Write-Log 'not updating: the checkout has local changes or is not on main'
     return
@@ -43,3 +46,4 @@ if (Invoke-Git diff --name-only $old $new -- server site) {
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     Write-Log 'server restarted'
 }
+Invoke-Build

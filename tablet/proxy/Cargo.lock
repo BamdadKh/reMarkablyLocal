@@ -106,6 +106,7 @@ dependencies = [
 name = "rml-proxy"
 version = "0.1.0"
 dependencies = [
+ "ring",
  "tokio",
  "tokio-rustls",
  "webpki-roots",

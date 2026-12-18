@@ -10,6 +10,7 @@ import { TimeMachine } from './timemachine.ts';
 import { HttpError, SMALL_BODY, readBody, readJson } from './http.ts';
 import { createSite } from './site.ts';
 import { Library } from './library.ts';
+import { buildFile, manifestText, newest, sameKey, signingKey, tabletKey } from './updates.ts';
 import { claudeRecognizer, draw, jiix, parseRequest, rawContent } from './handwriting.ts';
 import type { Recognizer } from './handwriting.ts';
 
@@ -160,6 +161,21 @@ export function createServer(config: Config, log: (line: string) => void = () =>
 
     // ---- user token ----
     const user = () => require(req, 'user')['device-id'];
+
+    // Newer builds of our own programs. The app shows its login; the tablet program, which has none, its key.
+    const update = /^\/update\/v1\/(app|tablet)\/(manifest|[0-9a-f]{64})$/.exec(path);
+    if (update && method === 'GET') {
+      const kind = update[1] as 'app' | 'tablet';
+      const key = String(req.headers['x-update-key'] ?? '');
+      if (!(kind === 'tablet' && key && sameKey(key, tabletKey(config.dataDir)))) user();
+      if (update[2] === 'manifest') {
+        const manifest = newest(config.dataDir, kind);
+        if (!manifest) return send(res, 404, { message: 'nothing published' });
+        return send(res, 200, manifestText(manifest, signingKey(config.dataDir).privateKey));
+      }
+      const data = buildFile(config.dataDir, kind, update[2]);
+      return data ? send(res, 200, data) : send(res, 404, { message: 'not found' });
+    }
 
     if (method === 'GET' && (path === '/sync/v4/root' || path === '/sync/v3/root')) {
       user();

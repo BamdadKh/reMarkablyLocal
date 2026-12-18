@@ -147,6 +147,31 @@ To move the server to another computer, copy the data folder and the tunnel's cr
 the old server stopped, clone the repository and run the command above. Never run a second server on the
 same tunnel: requests would be split between two different libraries.
 
+## Updates for your devices
+
+The server machine can build the desktop app and the tablet program itself and offer them to your devices, so a
+change pushed to `main` reaches them with nothing to do. Once, on the server machine (Windows, with reMarkable's
+own app installed; a few GB from Python, Qt, Rust and Zig):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File server\deploy\build-tools.ps1
+```
+
+From then on the update task builds whatever changed and publishes it (`logs/build.log`). The builds contain
+reMarkable's files: the server only gives them to your paired app and to a tablet holding your key.
+
+- **App.** Nothing else to do: it has to be paired with this server and started once from a normal build.
+- **Tablet.** Save the output of `node src/main.ts update-keys` to a file and install the proxy with
+  `RML_UPDATE_CONF=<that file>` ([tablet](../tablet/README.md#6-replacing-the-cloud)). It checks every ten
+  minutes, checks the signature, and keeps the previous program: a new one that does not reach the server is
+  put back. For the interface files to be built too, copy your tablet's original QML files that
+  `tablet/reconstructed/patches` change into `%USERPROFILE%\reMarkablyLocal-tools\tablet-originals`, keeping
+  their paths. They are only swapped after ten minutes without the pen or a finger, which restarts the
+  tablet's interface, and are put back if it does not stay up.
+
+Anyone who can push to the repository can therefore run code on the server machine, your computers and, as
+root, your tablet.
+
 ## Desktop app
 
 Until you do this the app stays on reMarkable's cloud, and shows no version history. Start it once with your

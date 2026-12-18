@@ -4,6 +4,7 @@
 //! Responses pass through untouched, including the notification WebSocket.
 
 mod http;
+mod update;
 mod watch;
 
 use std::net::SocketAddr;
@@ -20,6 +21,7 @@ const USAGE: &str = "usage: rml-proxy --cert <chain.pem> --key <key.pem> --upstr
   [--listen 127.0.0.1:443]
   [--upstream-ca <ca.pem>]   also trust this authority for the upstream (testing)
   [--sync-on-save <folder>]  ask the tablet to sync whenever a page in this library is saved
+  [--updates <folder>]       keep what is installed in this folder up to date from the upstream
 An http:// upstream is accepted only on this machine (for example through ssh -R).";
 
 trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -153,7 +155,11 @@ async fn run(args: Vec<String>) -> Result<(), String> {
     let acceptor = TlsAcceptor::from(Arc::new(config));
     let listener = TcpListener::bind(listen).await.map_err(|e| format!("{listen}: {e}"))?;
     eprintln!("listening on {listen}, forwarding to {}", upstream.authority);
-    if let Some(library) = option(&args, "--sync-on-save") {
+    let library = option(&args, "--sync-on-save");
+    if let Some(folder) = option(&args, "--updates") {
+        update::start(folder.into(), library.as_ref().map(Into::into), upstream.clone());
+    }
+    if let Some(library) = library {
         watch::start(library.into());
     }
 
@@ -185,6 +191,10 @@ async fn run(args: Vec<String>) -> Result<(), String> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    // an update runs a new program once with this before putting it in place
+    if std::env::args().nth(1).as_deref() == Some("--check") {
+        return;
+    }
     // the one crypto provider that is built in
     let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
     if let Err(message) = run(std::env::args().skip(1).collect()).await {

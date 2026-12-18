@@ -182,7 +182,10 @@ case $command in
     send "$CERTS/server.crt" server.crt
     send "$CERTS/server.key" server.key
     send "$CERTS/ca.crt" ca.crt
+    send "$(dirname "$0")/../proxy/update-guard.sh" update-guard.sh
     remote "chmod 700 \"\$ROOT\$DIR/rml-proxy\""
+    # RML_UPDATE_CONF: the output of "node src/main.ts update-keys" on the server; turns updates on
+    [ -z "${RML_UPDATE_CONF:-}" ] || send "$RML_UPDATE_CONF" ../update.conf
     $SSH rm "cat > '$ROOT/run/systemd/system/rml-proxy.service'" <<UNIT
 [Unit]
 Description=reMarkablyLocal: forwards reMarkable's names to your server
@@ -191,7 +194,8 @@ After=network.target
 Before=xochitl.service
 
 [Service]
-ExecStart=$DIR/rml-proxy --cert $DIR/server.crt --key $DIR/server.key --upstream $server --sync-on-save /home/root/.local/share/remarkable/xochitl
+ExecStartPre=-/bin/sh $DIR/update-guard.sh
+ExecStart=$DIR/rml-proxy --cert $DIR/server.crt --key $DIR/server.key --upstream $server --sync-on-save /home/root/.local/share/remarkable/xochitl --updates ${DIR%/proxy}
 Restart=always
 RestartSec=5
 

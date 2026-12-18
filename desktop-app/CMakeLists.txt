@@ -185,6 +185,25 @@ rm_patch_replace("            const bounds = outsidePageBounds.bounds;
             } else if (link.valid) {")
 rm_patch_close()
 
+# Automatic updates from your own server (src/backend/appupdater.cpp): a switch in the Account menu.
+rm_patch_open(qml/client/desktop/DesktopMenuBar.qml)
+rm_patch_replace("action: actions.signOutAction"
+"action: actions.signOutAction
+        }
+        MenuSeparator {
+            visible: AppUpdater.available
+        }
+        MenuItem {
+            text: AppUpdater.enabled ? qsTr(\"Turn off automatic updates\") : qsTr(\"Turn on automatic updates\")
+            visible: AppUpdater.available
+            onTriggered: AppUpdater.enabled = !AppUpdater.enabled
+        }
+        MenuItem {
+            text: qsTr(\"Update ready, restart to finish\")
+            visible: AppUpdater.ready
+            enabled: false")
+rm_patch_close()
+
 # Our own interface parts and icons, at qrc:/qml/rml/.
 set(RM_OWN_QML src/qml/VersionHistoryView.qml src/qml/PenToolbar.qml)
 file(GLOB RM_OWN_ICONS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/icons/*.svg)

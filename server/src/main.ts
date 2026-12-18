@@ -4,6 +4,7 @@ import { loadConfig } from './config.ts';
 import { createServer } from './server.ts';
 import { Storage } from './storage.ts';
 import { TimeMachine } from './timemachine.ts';
+import { publish, signingKey, tabletKey } from './updates.ts';
 
 const usage = `usage: node src/main.ts <command>
   serve                      run the server
@@ -25,6 +26,10 @@ A <document> is a name, "folder/name" or the start of an id.
   export <when> <folder> [document]      write it to a folder, leaving the server as it is
   pack                                   store older versions compactly now
   stats                                  space used
+
+Updates for your devices (server/deploy/build.ps1 calls the first)
+  publish <app|tablet> <folder> <version>  make these files the newest build
+  update-keys                              a tablet's update.conf: what it needs to fetch and check builds
 
 Data folder: RML_DATA, default ~/reMarkablyLocal-server`;
 
@@ -153,6 +158,15 @@ if (command === 'serve') {
       console.log(`states recorded: ${storage.history().length}\nfiles on disk:   ${mb(storage.blobs.diskBytes())}`);
       break;
     }
+    case 'publish': {
+      if ((argument !== 'app' && argument !== 'tablet') || !second || !/^\d+$/.test(third ?? '')) { fail(usage); break; }
+      const built = publish(config.dataDir, argument, second, Number(third));
+      console.log(`published ${argument} ${built.version}: ${built.files.length} files`);
+      break;
+    }
+    case 'update-keys':
+      console.log(`key ${tabletKey(config.dataDir)}\npublic ${signingKey(config.dataDir).publicKey}`);
+      break;
     case 'import':
       if (!argument) fail(usage);
       else console.log(storage.importLibrary(argument, config.schemaVersion, force));

@@ -20,6 +20,7 @@
 #include <QQmlExpression>
 #include <QJsonDocument>
 
+#include "appupdater.h"
 #include "documentcover.h"
 #include "documentsearch.h"
 #include "historyclient.h"
@@ -121,6 +122,9 @@ void adoptOldDataFolder()
 
 int main(int argc, char *argv[])
 {
+    // the updater starts a new build once with this: getting here means its libraries load
+    if (argc > 1 && qstrcmp(argv[1], "--check") == 0)
+        return 0;
     // Separate identity from the official app: its data lives in %APPDATA%/reMarkablyLocal,
     // never in the official %APPDATA%/remarkable/desktop folder.
     QApplication::setOrganizationName(QStringLiteral("reMarkablyLocal"));
@@ -161,6 +165,7 @@ int main(int argc, char *argv[])
     registerStubTypes(singletonNames);
     // explicit qmlRegisterType names from the original PlatformApp::createMembers()
     qmlRegisterSingletonInstance("com.remarkable", 1, 0, "VersionHistory", backend::HistoryClient::instance());
+    qmlRegisterSingletonInstance("com.remarkable", 1, 0, "AppUpdater", backend::AppUpdater::instance());
     qmlRegisterSingletonInstance("com.remarkable", 1, 0, "PenTool", PenTool::instance()); // our own: pen drawing
     qmlRegisterType<screenshare::Painter>("com.remarkable", 1, 0, "ScreenSharePainter");
     qmlRegisterType<xofm::libs::recovery::DeviceRecovery>("xofm.libs.recovery", 1, 0, "DeviceRecovery");

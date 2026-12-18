@@ -7,7 +7,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 /// When a page of any document was last written: `<library>/<document>/<page>.rm`.
-fn newest_page(library: &Path) -> Option<SystemTime> {
+pub(crate) fn newest_page(library: &Path) -> Option<SystemTime> {
     let documents = fs::read_dir(library).ok()?.flatten().filter(|d| d.file_type().is_ok_and(|t| t.is_dir()));
     documents
         .filter_map(|document| fs::read_dir(document.path()).ok())
