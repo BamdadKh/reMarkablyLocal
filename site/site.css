@@ -49,6 +49,8 @@ svg.icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentCol
 .field input:focus { outline: 2px solid var(--blue); outline-offset: -1px; border-color: transparent; }
 .login .button { width: 100%; justify-content: center; height: 48px; }
 .error { color: var(--red); font-size: 14px; min-height: 20px; margin-top: 12px; }
+.login .error:empty { display: none; }
+.field input:autofill { box-shadow: inset 0 0 0 48px #fff; -webkit-text-fill-color: var(--ink); }
 .login pre { text-align: left; background: var(--paper); padding: 12px; border-radius: 3px; font-size: 13px; white-space: pre-wrap; }
 
 /* ---- shell ---- */
