@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { IntegrationConfig } from './integrations.ts';
 
 export interface Config {
   dataDir: string;
@@ -21,6 +22,8 @@ export interface Config {
   claudePath: string;
   handwritingModel: string;
   account: { id: string; email: string; name: string };
+  /** Places the tablet may browse, import from and export to. */
+  integrations: IntegrationConfig[];
 }
 
 export const defaultDataDir = () => process.env.RML_DATA ?? path.join(os.homedir(), 'reMarkablyLocal-server');
@@ -37,6 +40,7 @@ export function loadConfig(dataDir = defaultDataDir()): Config {
     claudePath: 'claude',
     handwritingModel: 'sonnet',
     account: { id: 'local|owner', email: 'owner@localhost', name: 'Owner' },
+    integrations: [],
   };
   const file = path.join(dataDir, 'config.json');
   if (!fs.existsSync(file)) {
