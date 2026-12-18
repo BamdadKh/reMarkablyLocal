@@ -4,6 +4,7 @@
 #
 #   bash tablet/deploy/proxy.sh install --server https://sync.example.com [--region eu] [--persist]
 #   bash tablet/deploy/proxy.sh status
+#   bash tablet/deploy/proxy.sh block                 # add newly listed names to an install, nothing else
 #   bash tablet/deploy/proxy.sh revert
 #   bash tablet/deploy/proxy.sh certs                 # only make the certificates
 #
@@ -36,7 +37,13 @@ done
 REDIRECT="internal.cloud.remarkable.com $region.tectonic.remarkable.com auth.remarkable.com my.remarkable.com ping.remarkable.com"
 BLOCK="device.cloud.remarkable.com device.memfault.com backtrace-proxy.cloud.remarkable.engineering
 retail.cloud.remarkable.com enterprise.cloud.remarkable.com get-updates.cloud.remarkable.engineering
-webapp-prod.cloud.remarkable.engineering"
+webapp-prod.cloud.remarkable.engineering
+remarkable.com www.remarkable.com errors.cloud.remarkable.com
+dev.internal.cloud.remarkable.com qa.internal.cloud.remarkable.com stage.internal.cloud.remarkable.com
+development.my.remarkable.com qa.my.remarkable.com staging.my.remarkable.com
+auth-dev.remarkable.com auth-stage.remarkable.com
+development.ping.remarkable.com staging.ping.remarkable.com
+dev.retail.cloud.remarkable.com stage.retail.cloud.remarkable.com exchangestage.webapp.cloud.remarkable.com"
 BLOCK=$(echo $BLOCK)
 
 make_certs() {
@@ -204,6 +211,27 @@ WantedBy=multi-user.target
 UNIT
     printf '%s\n' "$TABLET" | remote "sh -s -- apply $persist $hash $REDIRECT -- $BLOCK"
     echo "installed. Pair the tablet again and approve its code on the server: node src/main.ts approve <code>"
+    ;;
+  block)
+    # Only ever adds lines, so the redirects are never missing and the interface keeps running.
+    printf '%s\n' 'set -e
+      add() {
+        missing=
+        for name in "$@"; do grep -qF " $name" "$f" || missing="$missing $name"; done
+        [ -n "$missing" ] || return 0
+        { echo "# rml-proxy begin"
+          for name in $missing; do echo "0.0.0.0 $name"; echo ":: $name"; done
+          echo "# rml-proxy end"; } >> "$f"
+        echo "blocked in $f:$missing"
+      }
+      grep -q "^# rml-proxy begin" "$ROOT/etc/hosts" || { echo "not installed"; exit 1; }
+      f="$ROOT/etc/hosts"; add "$@"
+      if [ -f "$ROOT/usr/lib/systemd/system/rml-proxy.service" ] && [ -z "$ROOT" ]; then
+        mount -o remount,rw /
+        mkdir -p /tmp/rml-root && mount --bind / /tmp/rml-root
+        trap "sync; umount /tmp/rml-root; mount -o remount,ro /" EXIT
+        f=/tmp/rml-root/etc/hosts; add "$@"
+      fi' | remote "sh -s -- $BLOCK"
     ;;
   revert)
     # also undoes a --persist install if there is one

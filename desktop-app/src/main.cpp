@@ -151,6 +151,16 @@ int main(int argc, char *argv[])
         else
             store.setValue(QStringLiteral("server/host"), server);
     }
+    // With your own server, the sign-in screens send you to its web site, not reMarkable's.
+    QString own = qEnvironmentVariable("RM_CLOUD_HOST");
+    if (own.isEmpty())
+        own = QSettings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("reMarkablyLocal"),
+                        QStringLiteral("reMarkablyLocal")).value(QStringLiteral("server/host")).toString();
+    if (own.startsWith(QLatin1String("https://")))
+        own.remove(0, 8);
+    if (!own.isEmpty() && !own.contains(QLatin1String("://")))
+        qputenv("RM_STUB_PROPS", QStringLiteral("AbstractNetworkClient.loginUrl=%1;NetworkClient.loginUrl=%1;%2")
+                                     .arg(own, qEnvironmentVariable("RM_STUB_PROPS")).toUtf8());
     // The UI is designed for a light palette (menu text uses palette.text); keep it light even
     // when Windows is in dark mode.
     QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
