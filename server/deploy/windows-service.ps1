@@ -6,6 +6,11 @@ param(
     # The tunnel's credentials file, as made by "cloudflared tunnel create".
     [string]$Credentials,
     [int]$Port = 8484,
+    # For a backup destination on another machine (\\server\share). Asks for your Windows password, which the
+    # backup task then keeps: without it a task cannot sign in to the network.
+    [switch]$BackupToShare,
+    # When the daily backup runs.
+    [string]$BackupAt = '03:30',
     [switch]$Uninstall
 )
 $ErrorActionPreference = 'Stop'
@@ -13,6 +18,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $logs = Join-Path $root 'logs'
 $tasks = 'reMarkablyLocal server', 'reMarkablyLocal tunnel'
 $updater = 'reMarkablyLocal update'
+$backup = 'reMarkablyLocal backup'
 
 function Stop-Ours {
     foreach ($name in $tasks) { Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue }
@@ -24,7 +30,7 @@ function Stop-Ours {
 
 Stop-Ours
 if ($Uninstall) {
-    foreach ($name in $tasks + $updater) { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue }
+    foreach ($name in $tasks + $updater + $backup) { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue }
     return
 }
 
@@ -70,6 +76,29 @@ foreach ($pair in @(($tasks[0], 'run-server.cmd'), ($tasks[1], 'run-tunnel.cmd')
     Register-ScheduledTask -TaskName $pair[0] -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) `
         -Principal $principal -Settings $settings -Force | Out-Null
     Start-ScheduledTask -TaskName $pair[0]
+}
+# Back the data folder up once a day, to "backup.to" in config.json. Until that is set the task only logs
+# that there is no destination.
+$backupLog = Join-Path $logs 'backup.log'
+@(
+    '@echo off'
+    "cd /d `"$(Join-Path $root 'server')`""
+    "`"$node`" src\main.ts backup >> `"$backupLog`" 2>&1"
+) | Set-Content -Encoding ascii (Join-Path $root 'run-backup.cmd')
+$daily = @{
+    TaskName = $backup
+    Action   = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$(Join-Path $root 'run-backup.cmd')`""
+    Trigger  = New-ScheduledTaskTrigger -Daily -At $BackupAt
+    # StartWhenAvailable: a run missed while the computer was off happens when it is back.
+    Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4) -MultipleInstances IgnoreNew
+}
+if ($BackupToShare) {
+    $me = "$env:COMPUTERNAME\$env:USERNAME"
+    $password = (Get-Credential -UserName $me -Message 'Password for the backup task').GetNetworkCredential().Password
+    Register-ScheduledTask @daily -User $me -Password $password -RunLevel Limited -Force | Out-Null
+} else {
+    Register-ScheduledTask @daily -Principal $principal -Force | Out-Null
 }
 # In a git checkout, look for a new version every five minutes.
 if (Test-Path (Join-Path $root '.git')) {

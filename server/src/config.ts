@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { BackupSettings } from './backup.ts';
 import type { Smtp } from './mail.ts';
 
 import type { IceServer } from './screenshare.ts';
@@ -31,6 +32,8 @@ export interface Config {
   iceServers: IceServer[];
   /** Places the tablet may browse, import from and export to. */
   integrations: IntegrationConfig[];
+  /** Where the data folder is backed up to. Unset: no backups. */
+  backup?: BackupSettings;
 }
 
 export const defaultDataDir = () => process.env.RML_DATA ?? path.join(os.homedir(), 'reMarkablyLocal-server');
