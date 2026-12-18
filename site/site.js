@@ -28,6 +28,10 @@ const ICONS = {
   plusPlain: 'M12 5v14M5 12h14',
   open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   chevron: 'm9 6 6 6-6 6',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  upload: 'M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v5h16v-5',
+  rename: 'M4 20h4L19.5 8.5l-4-4L4 16zM13.5 6.5l4 4',
+  restore: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5',
 };
 
 function icon(name) {
@@ -72,6 +76,7 @@ async function api(action, body) {
 }
 
 function toast(message) {
+  document.querySelector('.toast')?.remove(); // one at a time
   const el = h('div.toast', { role: 'status' }, message);
   document.body.append(el);
   setTimeout(() => el.remove(), 3500);
@@ -238,6 +243,140 @@ async function signOut(event) {
   render();
 }
 
+// ---- changing files ----
+
+/** Reads the library again and redraws where we are, without jumping to the top. */
+async function refresh() {
+  const top = document.querySelector('.content .scroll')?.scrollTop ?? 0;
+  await loadLibrary(true);
+  await render();
+  const scroll = document.querySelector('.content .scroll');
+  if (scroll) scroll.scrollTop = top;
+}
+
+/** One change to one item; `then` says where to go afterwards. */
+async function change(item, action, body, message, then) {
+  await api(`documents/${item.id}/${action}`, body);
+  toast(message);
+  if (then) history.pushState(null, '', then);
+  await refresh();
+}
+
+/** A window with a title, some fields and two buttons. `submit` may throw: the message is shown in it. */
+function dialog(title, fields, label, submit) {
+  const error = h('div.error', { role: 'alert' });
+  const ok = h('button.button.primary', { type: 'submit' }, label);
+  const el = h('dialog.dialog', { 'aria-label': title, onclose: () => el.remove() }, h('form', {
+    onsubmit: async (event) => {
+      event.preventDefault();
+      ok.disabled = true;
+      error.textContent = '';
+      try {
+        await submit();
+        el.close();
+      } catch (e) {
+        error.textContent = e.message;
+        ok.disabled = false;
+      }
+    },
+  }, h('h2', {}, title), fields, error,
+  h('div.buttons', {}, h('button.button', { type: 'button', onclick: () => el.close() }, 'Cancel'), ok)));
+  document.body.append(el);
+  el.showModal();
+}
+
+function renameDialog(item) {
+  const input = h('input', { value: item.name, maxlength: 200, required: true, 'aria-label': 'Name' });
+  dialog('Rename', h('div.field', {}, input), 'Rename',
+    () => change(item, 'rename', { name: input.value }, 'Renamed.'));
+  input.select();
+}
+
+function moveDialog(item) {
+  const folders = state.items.filter((i) => i.kind === 'folder' && i.parent !== 'trash' && !isInTrash(state.items, i));
+  const choices = [];
+  const choice = (id, name, depth) => {
+    const input = h('input', { type: 'radio', name: 'folder', value: id, required: true, disabled: id === item.parent });
+    const label = h('label.choice', {}, input, icon('folder'), h('span', {}, name), id === item.parent ? h('em', {}, 'here now') : null);
+    label.style.paddingLeft = `${8 + depth * 20}px`;
+    choices.push(label);
+  };
+  // the tree, without the item itself and what is inside it
+  const under = (parent, depth) => {
+    for (const folder of folders.filter((f) => f.parent === parent && f.id !== item.id)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) {
+      choice(folder.id, folder.name, depth);
+      if (depth < 32) under(folder.id, depth + 1);
+    }
+  };
+  choice('', 'My files', 0);
+  under('', 1);
+  const list = h('div.choices', { role: 'radiogroup', 'aria-label': 'Folder' }, choices);
+  dialog(`Move “${item.name}”`, list, 'Move here', () => {
+    const picked = list.querySelector('input:checked');
+    return change(item, 'move', { parent: picked.value }, 'Moved.');
+  });
+}
+
+/** The actions on one folder or document, under the button that was pressed. */
+function itemMenu(button, item, { leave } = {}) {
+  const failed = (error) => toast(error.message);
+  const action = (iconName, label, run) => h('button', {
+    type: 'button', role: 'menuitem', onclick: () => { menu.hidePopover(); run(); },
+  }, icon(iconName), label);
+  const actions = item.parent === 'trash'
+    ? [action('restore', 'Restore', () => change(item, 'restore', {}, 'Restored.').catch(failed)),
+      action('folder', 'Move to…', () => moveDialog(item))]
+    : [action('rename', 'Rename', () => renameDialog(item)),
+      action('folder', 'Move to…', () => moveDialog(item)),
+      action('trash', 'Move to trash', () => change(item, 'trash', {}, 'Moved to trash.', leave).catch(failed))];
+  const menu = h('div.menu', { popover: 'auto', role: 'menu' }, actions);
+  menu.addEventListener('toggle', (event) => { if (event.newState === 'closed') menu.remove(); });
+  document.body.append(menu);
+  menu.showPopover();
+  const at = button.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`;
+  menu.style.top = `${at.bottom + menu.offsetHeight > innerHeight ? at.top - menu.offsetHeight : at.bottom}px`;
+  menu.querySelector('button').focus();
+}
+
+const moreButton = (item, options) => h('button.icon-button.more', {
+  type: 'button', title: 'Actions', 'aria-label': `Actions for ${item.name}`, 'aria-haspopup': 'menu',
+  onclick: (event) => itemMenu(event.currentTarget, item, options),
+}, icon('more'));
+
+/** Sends PDF and EPUB files one after another into a folder. */
+async function importFiles(files, folder) {
+  let done = 0;
+  for (const file of files) {
+    toast(`Importing ${file.name}…`);
+    const type = /\.epub$/i.test(file.name) ? 'application/epub+zip' : 'application/pdf';
+    try {
+      const reply = await fetch('/site/api/import', {
+        method: 'POST', body: file, headers: {
+          'Content-Type': type, 'X-File-Name': encodeURIComponent(file.name.replace(/\.(pdf|epub)$/i, '')), 'X-Folder': folder,
+        },
+      });
+      if (reply.status === 401) { state.signedIn = false; return render(); }
+      if (!reply.ok) throw new Error(await reply.text());
+      done++;
+    } catch (error) {
+      toast(`${file.name}: ${error.message}`);
+    }
+  }
+  if (!done) return;
+  toast(`Imported ${plural(done, 'file', 'files')}.`);
+  await refresh();
+}
+
+function importButton(folder) {
+  const input = h('input', {
+    type: 'file', accept: '.pdf,.epub,application/pdf,application/epub+zip', multiple: true, hidden: true,
+    onchange: () => importFiles([...input.files], folder),
+  });
+  return [input, h('button.button', { type: 'button', onclick: () => input.click() }, icon('upload'), 'Import')];
+}
+
 // ---- library ----
 
 function kindIcon(item) {
@@ -270,13 +409,15 @@ function table(items, { showPlace = false } = {}) {
       h('th', {}, h('button', { onclick: sortBy('name') }, 'Name')),
       showPlace ? h('th.hide-small', {}, 'Folder') : null,
       h('th.hide-small', {}, 'Pages/Items'),
-      h('th', {}, h('button', { onclick: sortBy('updated') }, 'Updated')))),
-    h('tbody', {}, sorted.map((item) => h('tr.row', { onclick: (event) => { if (!event.target.closest('a')) go(hrefOf(item)); } },
+      h('th', {}, h('button', { onclick: sortBy('updated') }, 'Updated')),
+      h('th'))),
+    h('tbody', {}, sorted.map((item) => h('tr.row', { onclick: (event) => { if (!event.target.closest('a, button')) go(hrefOf(item)); } },
       h('td.name', {}, h('a', { href: hrefOf(item) }, kindIcon(item), h('span', {}, item.name)),
         item.favorite ? h('span.star', { title: 'Favorite' }, ' ★') : null),
       showPlace ? h('td.muted.hide-small', {}, item.parent === 'trash' ? 'Trash' : names.get(item.parent) ?? 'My files') : null,
       h('td.muted.hide-small', {}, count(item)),
-      h('td.muted', {}, showDate(item.modified))))));
+      h('td.muted', {}, showDate(item.modified)),
+      h('td.actions', {}, moreButton(item))))));
 }
 
 function crumbs(items, id) {
@@ -336,9 +477,11 @@ async function libraryView(path) {
   const folder = items.find((i) => i.id === folderId);
   if (folderId && !folder) throw new Error('This folder does not exist (any more).');
   const inside = items.filter((i) => i.parent === folderId);
+  const trashed = folder && (folder.parent === 'trash' || isInTrash(items, folder));
   return {
     title: folder?.name ?? 'My files',
-    top: [folderId ? crumbs(items, folderId) : h('span.title', {}, 'My files'), h('span.grow'), sortButton],
+    top: [folderId ? crumbs(items, folderId) : h('span.title', {}, 'My files'), h('span.grow'), sortButton,
+      ...(trashed ? [] : importButton(folderId))],
     body: h('div.scroll', {}, inside.length ? table(inside) : h('p.empty', {}, 'This folder is empty.')),
   };
 }
@@ -355,6 +498,7 @@ let zoom = 1;
 
 async function documentView(id) {
   const [doc] = await Promise.all([api(`documents/${encodeURIComponent(id)}`), loadLibrary()]);
+  const item = state.items.find((i) => i.id === doc.id);
   const parentHref = doc.parent === 'trash' ? '/trash' : doc.parent ? `/folder/${doc.parent}` : '/myfiles';
   const total = doc.pageList.length;
   const pageNo = h('div.floating.pageno', { 'aria-live': 'polite' }, total ? `1 / ${total}` : '0 / 0');
@@ -390,6 +534,7 @@ async function documentView(id) {
     h('span.grow'),
     doc.original ? h('a.button', { href: `/site/api/documents/${doc.id}/original`, target: '_blank', rel: 'noopener' },
       icon('open'), doc.kind === 'pdf' ? 'Open PDF' : 'Download EPUB') : null,
+    item ? moreButton(item, { leave: parentHref }) : null,
   ];
   return { title: doc.name, top, body: h('div.reader-wrap', {}, reader, ...controls), mounted: () => { applyZoom(); window.onresize = () => reader.isConnected && applyZoom(); } };
 }
