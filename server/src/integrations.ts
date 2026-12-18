@@ -1,17 +1,28 @@
-// Storage integrations: the tablet browses, imports from and exports to places named in config.json.
-// The requests and field names come from the tablet's programs; see server/README.md.
+// Integrations named in config.json: places the tablet browses, imports from and exports to (storage),
+// calendars it takes meetings from, and addresses it sends pages to (messaging). The requests and field names come from the tablet's programs; see server/README.md.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { IncomingMessage } from 'node:http';
+import { eventsBetween, fetchCalendar, type CalendarSource } from './calendar.ts';
 import { HttpError, readBody } from './http.ts';
+import { isAddress, type Message, type Smtp } from './mail.ts';
+import { parseForm } from './share.ts';
 
-export interface IntegrationConfig {
-  /** Shown on the tablet. */
-  name: string;
-  provider: 'folder';
-  /** For "folder": an absolute path on the server machine. Nothing outside it is reachable. */
-  path: string;
+/** `name` is shown on the tablet. */
+export type IntegrationConfig =
+  /** An absolute path on the server machine. Nothing outside it is reachable. */
+  | { name: string; provider: 'folder'; path: string }
+  /** `email`: your address in invitations, if it is not the account's or the mail account's. */
+  | (CalendarSource & { name: string; email?: string })
+  /** Pages sent to this integration are mailed to `to`; without it, to yourself. */
+  | { name: string; provider: 'email'; to?: string | string[] };
+
+interface IntegrationsOptions {
+  integrations: IntegrationConfig[];
+  maxBodyBytes: number;
+  account?: { email: string };
+  smtp?: Smtp;
 }
 
 export interface Entry {
@@ -205,43 +216,129 @@ async function folderReply(provider: StorageProvider, id: string, name: string, 
   return { id, name, subFolders, files: entries.filter((e) => e.type).map(fileReply) };
 }
 
+type Instance = { name: string; provider: string } & (
+  | { type: 'Storage'; storage: StorageProvider }
+  | { type: 'Calendar'; source: CalendarSource; mine: string[] }
+  | { type: 'Messaging'; to: string[] });
+
+/** The instance an entry of config.json describes, or what is wrong with it. */
+function instanceOf(entry: IntegrationConfig, config: IntegrationsOptions): Instance | string {
+  if (!entry?.name) return 'it needs a name';
+  const { name } = entry;
+  if (entry.provider === 'folder') {
+    if (!path.isAbsolute(String(entry.path ?? ''))) return 'it needs an absolute path';
+    return { name, provider: 'localfs', type: 'Storage', storage: new FolderProvider(entry.path) };
+  }
+  if (entry.provider === 'ics' || entry.provider === 'caldav') {
+    if (!/^(https?|webcals?):\/\//i.test(String(entry.url ?? ''))) return 'it needs a web address in "url"';
+    const mine = [entry.email, entry.user, config.account?.email, config.smtp?.user, config.smtp?.from]
+      .filter((a) => typeof a === 'string').map((a) => a.toLowerCase());
+    return { name, provider: entry.provider, type: 'Calendar', source: entry, mine };
+  }
+  if (entry.provider === 'email') {
+    if (!config.smtp) return 'it needs a mail account: run "node src/main.ts mail"';
+    const to = [entry.to ?? config.smtp.from ?? config.smtp.user].flat();
+    if (!to.length || !to.every((a) => typeof a === 'string' && isAddress(a))) return '"to" is not an address';
+    return { name, provider: 'email', type: 'Messaging', to };
+  }
+  return 'its "provider" must be folder, ics, caldav or email';
+}
+
+const escapeHtml = (text: string) => text.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The message for a page the tablet sends: a JSON part "data" and the page as a picture, "attachment". */
+async function messageFrom(form: FormData, to: string[]): Promise<Message> {
+  const part = form.get('data');
+  let data: { title?: unknown };
+  try {
+    data = JSON.parse(typeof part === 'string' ? part : await part!.text());
+  } catch {
+    throw new HttpError(400, 'no message data');
+  }
+  const picture = form.get('attachment');
+  if (!picture || typeof picture === 'string') throw new HttpError(400, 'no page to send');
+  const bytes = Buffer.from(await picture.arrayBuffer());
+  if (bytes.subarray(0, 4).toString('hex') !== '89504e47') throw new HttpError(400, 'the page is not a PNG');
+  const title = String(data?.title ?? '').trim().slice(0, 200) || 'A page from my reMarkable';
+  return { to, subject: title, html: `<p>${escapeHtml(title)}</p>`,
+    attachments: [{ name: picture.name || 'reMarkable.png', type: 'image/png', data: bytes }] };
+}
+
+// The tablet asks for events without saying which; it keeps them and picks what to show.
+const DAYS_BACK = 1;
+const DAYS_AHEAD = 30;
+
 /**
- * Answers /integrations/v2/instances and /integrations/v2/storage/…. Returns the body to send, or
- * null for a request it does not know.
+ * Answers everything under /integrations/v2/. Returns the body to send, or null for a request it does
+ * not know.
  */
-export function createIntegrations(config: { integrations: IntegrationConfig[]; maxBodyBytes: number },
-  log: (line: string) => void = () => {}) {
-  const instances = new Map<string, { name: string; added: string; provider: StorageProvider }>();
+export function createIntegrations(config: IntegrationsOptions, log: (line: string) => void = () => {},
+  mail: (message: Message) => Promise<void> = async () => { throw new HttpError(503, 'no mail account'); }) {
+  const instances = new Map<string, Instance>();
   const added = new Date().toISOString();
   for (const entry of config.integrations ?? []) {
-    if (entry?.provider !== 'folder' || !entry.name || !path.isAbsolute(String(entry.path ?? ''))) {
-      log(`integration ${String(entry?.name)} ignored: it needs a name, "provider": "folder" and an absolute path`);
-      continue;
-    }
-    instances.set(digest(`folder:${entry.name}`), { name: entry.name, added, provider: new FolderProvider(entry.path) });
+    const instance = instanceOf(entry, config);
+    if (typeof instance === 'string') log(`integration ${String(entry?.name)} ignored: ${instance}`);
+    else instances.set(digest(`${entry.provider}:${entry.name}`), instance);
   }
 
   const missing = () => new HttpError(404, 'not found');
+  function instanceFor<T extends Instance['type']>(id: string, type: T) {
+    const instance = instances.get(id);
+    if (instance?.type !== type) throw missing();
+    return instance as Extract<Instance, { type: T }>;
+  }
+  let sending = 0;
 
   return async (req: IncomingMessage, url: URL): Promise<object | Buffer | null> => {
     const method = req.method ?? 'GET';
     if (url.pathname === '/integrations/v2/instances' && method === 'GET') {
       return {
-        integrations: [...instances].map(([id, { name, added }]) => ({
-          id, name, added, issues: [],
-          provider: 'localfs',
-          providerType: 'Storage', // the tablet compares this exactly
+        integrations: [...instances].map(([id, { name, provider, type }]) => ({
+          id, name, added, issues: [], provider,
+          providerType: type, // the tablet compares this exactly
         })),
       };
+    }
+
+    const calendarId = /^\/integrations\/v2\/calendars\/([0-9a-f]{32})\/events$/.exec(url.pathname)?.[1];
+    if (calendarId && method === 'GET') {
+      const { name, source, mine } = instanceFor(calendarId, 'Calendar');
+      const from = Date.now() - DAYS_BACK * 86_400_000;
+      const to = Date.now() + DAYS_AHEAD * 86_400_000;
+      try {
+        const events = eventsBetween(await fetchCalendar(source, from, to), from, to, mine, digest);
+        log(`integration ${name}: sent ${events.length} events`);
+        return { events };
+      } catch (error) {
+        // fetch puts the reason in "cause"; neither holds the address
+        const { message, cause } = error as Error & { cause?: { code?: string } };
+        log(`integration ${name}: the calendar could not be read: ${cause?.code ?? message}`);
+        throw new HttpError(502, 'the calendar could not be read');
+      }
+    }
+
+    const messagingId = /^\/integrations\/v2\/messaging\/([0-9a-f]{32})\/message$/.exec(url.pathname)?.[1];
+    if (messagingId && method === 'POST') {
+      const { name, to } = instanceFor(messagingId, 'Messaging');
+      // the whole picture is held in memory, so only a couple at a time
+      if (sending >= 2) throw new HttpError(429, 'busy');
+      sending++;
+      try {
+        const form = await parseForm(await readBody(req, config.maxBodyBytes), req.headers['content-type'] ?? '');
+        await mail(await messageFrom(form, to));
+        log(`integration ${name}: mailed a page`);
+        return {};
+      } finally {
+        sending--;
+      }
     }
 
     const match = /^\/integrations\/v2\/storage\/([0-9a-f]{32})\/(folders|tree|files)\/([0-9a-f]{32}|root)(\/metadata)?$/
       .exec(url.pathname);
     if (!match) return null;
     const [, instanceId, what, id, metadata] = match;
-    const instance = instances.get(instanceId);
-    if (!instance) throw missing();
-    const { provider, name } = instance;
+    const { storage: provider, name } = instanceFor(instanceId, 'Storage');
 
     if (what === 'files' && !metadata && (method === 'POST' || method === 'PUT')) {
       const extension = String(url.searchParams.get('fileType') ?? '').toLowerCase();

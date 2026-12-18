@@ -84,28 +84,50 @@ still only grows.
 
 ## Integrations
 
-The tablet can browse a folder on the server machine, import from it and export to it. Name the folders in
-`config.json` (absolute paths) and restart the server:
+The tablet can browse a folder on the server machine, import from it and export to it, show your meetings, and
+send a page as a message. Name each in `config.json` and restart the server:
 
 ```json
 "integrations": [
-  { "name": "Shelf", "provider": "folder", "path": "C:/Users/you/Documents/Shelf" }
+  { "name": "Shelf", "provider": "folder", "path": "C:/Users/you/Documents/Shelf" },
+  { "name": "Work", "provider": "ics", "url": "https://calendar.example.com/private-abc/basic.ics" },
+  { "name": "Home", "provider": "caldav", "url": "https://dav.example.com/calendars/you/home/",
+    "user": "you@example.com", "password": "an-app-password" },
+  { "name": "To myself", "provider": "email" }
 ]
 ```
 
-PDF, EPUB and `.rmdoc` files are listed. Exports arrive as new files and never replace one. Nothing outside
-the folder can be reached, and links inside it are not followed. Do not name a folder that holds anything
-you would not hand to a paired device.
+An entry that is incomplete is left out, and the server's log says why. None of these needs an app
+registration.
 
-Google Drive, Dropbox and OneDrive are not built. Each would be one more `StorageProvider` in
-[src/integrations.ts](src/integrations.ts), and first needs an app that you register yourself: a Google Cloud
-project with the Drive API and an OAuth client, an app in Dropbox's App Console, or an app registration in
-Microsoft Entra. Messaging and calendar integrations are not planned.
+**Folder** (`path`, absolute). PDF, EPUB and `.rmdoc` files are listed. Exports arrive as new files and never
+replace one. Nothing outside the folder can be reached, and links inside it are not followed. Do not name a
+folder that holds anything you would not hand to a paired device.
+
+**Calendar.** `ics` is the address of a calendar file, such as Google Calendar's "secret address in iCal format"
+or an Outlook published calendar. `caldav` is the address of one calendar, not of the account (there is no
+discovery), with a user name and an app password. The address and password are secrets and stay in
+`config.json`; they are not logged. The tablet gets the events from yesterday to 30 days ahead, with repeating
+meetings written out, and each meeting's title, description, place, times and the addresses invited. It shows
+your own answer to an invitation if your address is the account's, the mail account's or the entry's
+`"email"`. The calendar is read each time the tablet asks, and never written to.
+
+**Email** (messaging). A page sent from the tablet arrives as a PNG attached to a mail with the notebook's name
+as subject. It needs the mail account ([Share by email](#share-by-email)), and goes to `"to"` (an address or a
+list of them), or to yourself without it. The tablet offers no choice of recipient, so make one entry per
+destination.
+
+Google Drive, Dropbox, OneDrive, Slack and Teams are not built: each first needs an app that you register
+yourself. Storage would be one more `StorageProvider` in [src/integrations.ts](src/integrations.ts).
 
 The requests were read from the tablet's programs and **have not yet been tried with a tablet**. To check:
-that the folder appears in the sidebar; browsing into subfolders; importing each file type; exporting (the
-program appears to send `POST …/files/<folder>?name=…&fileType=pdf` with the file as the body); and what the
-tablet shows for thumbnails, which are sent empty.
+
+- Folder: that it appears in the sidebar; browsing into subfolders; importing each file type; exporting (the
+  program appears to send `POST …/files/<folder>?name=…&fileType=pdf` with the file as the body); and what the
+  tablet shows for thumbnails, which are sent empty.
+- Calendar: that the calendar icon appears and lists the meetings; all-day events; times after a clock change.
+- Email: that the entry appears in the Share menu, sends one page, and reports success. The tablet appears to
+  send only one page at a time, and what it expects back could not be told (the server answers `{}`).
 
 ## Backups
 
