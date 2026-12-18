@@ -57,8 +57,8 @@ The server listens only on `127.0.0.1:8484`. Stop it, open `config.json` in the 
 `publicHost` to the name your devices will reach it by (for example `sync.example.com`, see
 [the tunnel](#reach-it-from-outside-cloudflare-tunnel) below), then start it again.
 
-Nothing starts the server by itself yet, so after a restart of the computer run `serve` again. `npm test`
-runs the tests.
+To start it (and the tunnel) with the computer on Windows, see
+[server/README.md](server/README.md#keep-it-running-windows). `npm test` runs the tests.
 
 ### Administer it
 
@@ -126,7 +126,7 @@ cloudflared tunnel --protocol http2 run --url http://localhost:8484 remarkablylo
 `--protocol http2` makes the tunnel use TCP. Without it, cloudflared tries QUIC (over UDP) first, and on
 networks that block UDP the tunnel never connects. You can leave it out where QUIC works.
 
-Like the server, the tunnel does not start by itself yet: after a restart run the last command again.
+The same [Windows setup](server/README.md#keep-it-running-windows) starts the tunnel at boot.
 
 ## Desktop app (Windows)
 

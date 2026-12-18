@@ -15,7 +15,8 @@ All commands are run in this folder.
 node src/main.ts serve
 ```
 
-Nothing starts the server or the tunnel by itself yet: after a restart of the computer, run both again.
+Run like this, the server and the tunnel stop with the terminal. To have them start with the computer, see
+[Keep it running](#keep-it-running-windows).
 
 The first run creates `~/reMarkablyLocal-server/` (change with `RML_DATA`) holding `config.json`, the
 signing secret, the database and every file. **Back that folder up, and never commit it.**
@@ -107,6 +108,28 @@ cloudflared tunnel run --url http://localhost:8484 remarkablylocal
 
 The server listens only on this machine; the tunnel is the only way in.
 
+## Keep it running (Windows)
+
+On the server machine, as an administrator, with Node and cloudflared installed and the tunnel created:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File server\deploy\windows-service.ps1 -Credentials $env:USERPROFILE\.cloudflared\<tunnel id>.json
+```
+
+This adds two scheduled tasks, `reMarkablyLocal server` and `reMarkablyLocal tunnel`, that start at boot
+without anyone signing in and restart their program if it exits. Logs are in `logs/` beside `server/`. The
+tunnel gets its own `~/.cloudflared/remarkablylocal.yml`, so other tunnels on the machine are untouched.
+`-Uninstall` removes the tasks.
+
+Run it from a `git clone` of the repository and it also adds `reMarkablyLocal update`: every five minutes
+it fetches `main`, runs the new version's tests, and only if they pass moves the checkout to it and restarts
+the server (`logs/update.log`). Anyone who can push to the repository you cloned can therefore run code on
+this machine. If `windows-service.ps1` itself changes, run it again.
+
+To move the server to another computer, copy the data folder and the tunnel's credentials file there with
+the old server stopped, clone the repository and run the command above. Never run a second server on the
+same tunnel: requests would be split between two different libraries.
+
 ## Desktop app
 
 Until you do this the app stays on reMarkable's cloud, and shows no version history. Start it once with your
@@ -130,7 +153,7 @@ the tablet unpairing itself.
 - On the web site: typed text, pictures and templates on pages; PDF pages under the writing; importing,
   moving, renaming and deleting files.
 - Types are not checked: Node strips them without checking.
-- Starting the server and tunnel when the computer starts.
+- Starting the server and tunnel at boot on Linux or macOS.
 - The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is
   missing (the tablet did not need it).
 - Screen share, handwriting conversion, email, integrations, search. Requests for them are logged

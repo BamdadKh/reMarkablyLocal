@@ -59,6 +59,11 @@ __pycache__/
 *.pyc
 node_modules/
 
+# --- made on a server machine by server/deploy ---
+/logs/
+/run-server.cmd
+/run-tunnel.cmd
+
 # --- editors and OS ---
 .vs/
 .vscode/
