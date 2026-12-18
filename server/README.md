@@ -99,6 +99,27 @@ writing you convert is sent to Anthropic**, and counts against your Claude plan.
 changing the setting. If conversion stops working, look for `handwriting conversion failed` in the log: an
 expired sign-in is renewed with `claude auth login`, and `claude setup-token` gives a longer-lasting one.
 
+## Screen share
+
+The server only introduces the two sides (`/screenshare/v1`, answered on the notification socket): the tablet opens a
+room, the app joins it, and they swap WebRTC offers. The picture and the pen go straight from the tablet to the app,
+encrypted, and never pass the server or the tunnel.
+
+So it works when the two can reach each other, which in practice means the same Wi-Fi (without "client isolation",
+common on guest and school networks). Away from home a STUN server may be enough for some pairs of networks; the rest
+need a TURN relay. A Cloudflare Tunnel cannot be that relay, since it does not carry this traffic. None is set up; to
+use one you have, list it in `config.json` and restart:
+
+```json
+"iceServers": [
+  { "url": "stun:stun.example.com:3478" },
+  { "url": "turn:turn.example.com:3478?transport=udp", "username": "me", "credential": "secret" }
+]
+```
+
+Every paired device is given this list. The entry names are the ones the desktop app reads; that the tablet reads the
+same has not been checked.
+
 ## Reach it from outside (Cloudflare Tunnel)
 
 Replace the name with your own. The domain must already be on Cloudflare.
@@ -198,5 +219,5 @@ the tablet unpairing itself.
 - Starting the server and tunnel at boot on Linux or macOS.
 - The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is
   missing (the tablet did not need it).
-- Screen share, email, integrations, search. Requests for them are logged
+- Email, integrations, search. Requests for them are logged
   as `not implemented`.

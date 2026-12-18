@@ -9,6 +9,7 @@ import { Storage, isHash } from './storage.ts';
 import { TimeMachine } from './timemachine.ts';
 import { HttpError, SMALL_BODY, readBody, readJson } from './http.ts';
 import { createSite } from './site.ts';
+import { createScreenshare } from './screenshare.ts';
 import { Library } from './library.ts';
 import { buildFile, manifestText, newest, sameKey, signingKey, tabletKey } from './updates.ts';
 import { claudeRecognizer, draw, jiix, parseRequest, rawContent } from './handwriting.ts';
@@ -68,6 +69,8 @@ export function createServer(config: Config, log: (line: string) => void = () =>
 
   const web = new WebLogin(storage.db, auth);
   const site = createSite(auth, web, new Library(storage), clientOf, log);
+
+  const screenshare = createScreenshare(notifier, config.iceServers, send, log);
 
   const require = (req: IncomingMessage, typ: Claims['typ']) => {
     const claims = auth.verify(bearer(req), typ);
@@ -294,6 +297,8 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       const reply = request.contentType === 'Raw Content' ? rawContent(text, request) : jiix(text, request.contentType);
       return send(res, 200, reply, 'application/vnd.myscript.jiix');
     }
+
+    if (await screenshare(req, res, path, user)) return;
 
     // Telemetry: accepted so clients stop retrying, and thrown away.
     if (method === 'POST' && /^\/(sync\/reports\/v1|analytics\/)/.test(path)) {
