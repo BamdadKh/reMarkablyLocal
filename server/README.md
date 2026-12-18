@@ -82,6 +82,18 @@ difference to the newer one (zstd), and read back to check it before the full co
 61 versions of a 200 KB page next to a 500 KB PDF take under 1.4 MB instead of over 12 MB. The data folder
 still only grows.
 
+## Search
+
+The tablet keeps its own search index and searches it offline; the server tells it what to put in: the
+names and tags of documents and folders, and the text typed on their pages, with only what changed since
+the last time. It works with no setting. **Handwriting is not indexed**, so searching does not find
+handwritten words, and nothing is sent anywhere for it.
+
+A user token carries the `hws` scope, without which the tablet does not ask; one issued before this change
+lasts up to 3 hours. The exchange was worked out from the tablet's programs
+([cloud-endpoints](../tablet/docs/cloud-endpoints.md#search)) and has not been tried on a tablet. If
+nothing turns up, look in the log for `search delta` and `the tablet reports`.
+
 ## Handwriting conversion
 
 "Convert to text" on the tablet can be answered by the server, using
@@ -198,5 +210,5 @@ the tablet unpairing itself.
 - Starting the server and tunnel at boot on Linux or macOS.
 - The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is
   missing (the tablet did not need it).
-- Screen share, email, integrations, search. Requests for them are logged
+- Screen share, email, integrations, search in handwriting. Requests for them are logged
   as `not implemented`.

@@ -5,6 +5,7 @@ import { Auth, FailureLimit, WebLogin } from './auth.ts';
 import type { Claims } from './auth.ts';
 import type { Config } from './config.ts';
 import { Notifier } from './notify.ts';
+import { Search } from './search.ts';
 import { Storage, isHash } from './storage.ts';
 import { TimeMachine } from './timemachine.ts';
 import { HttpError, SMALL_BODY, readBody, readJson } from './http.ts';
@@ -58,6 +59,7 @@ export function createServer(config: Config, log: (line: string) => void = () =>
   const storage = new Storage(config.dataDir);
   const auth = new Auth(storage.db, config);
   const notifier = new Notifier();
+  const search = new Search(storage, log);
   const time = new TimeMachine(storage, config.schemaVersion);
   const perClient = new FailureLimit(5);
   const everyone = new FailureLimit(50);
@@ -293,6 +295,12 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       if (/^text\/plain/.test(req.headers.accept ?? '')) return send(res, 200, text);
       const reply = request.contentType === 'Raw Content' ? rawContent(text, request) : jiix(text, request.contentType);
       return send(res, 200, reply, 'application/vnd.myscript.jiix');
+    }
+
+    if (path.startsWith('/search/v1/')) {
+      user();
+      const reply = await search.handle(method, path, req.headers['if-none-match'], () => readJson(req));
+      if (reply) return send(res, reply.status, reply.body);
     }
 
     // Telemetry: accepted so clients stop retrying, and thrown away.
