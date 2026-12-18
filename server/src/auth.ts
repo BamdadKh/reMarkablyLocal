@@ -109,7 +109,7 @@ export class Auth {
       'device-id': deviceId,
       tectonic,
       level: 'connect',
-      scopes: 'sync:tortoise screenshare hwcmail',
+      scopes: 'sync:tortoise screenshare hwcmail hws', // hws: the tablet's search
       'auth0-profile': {
         UserID: account.id, Email: account.email, Name: account.name, Nickname: account.name,
         EmailVerified: true, CreatedAt: created,

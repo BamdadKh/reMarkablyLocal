@@ -5,6 +5,7 @@ import { Auth, FailureLimit, WebLogin } from './auth.ts';
 import type { Claims } from './auth.ts';
 import type { Config } from './config.ts';
 import { Notifier } from './notify.ts';
+import { Search } from './search.ts';
 import { Storage, isHash } from './storage.ts';
 import { TimeMachine } from './timemachine.ts';
 import { HttpError, SMALL_BODY, readBody, readJson } from './http.ts';
@@ -63,6 +64,7 @@ export function createServer(config: Config, log: (line: string) => void = () =>
   const storage = new Storage(config.dataDir);
   const auth = new Auth(storage.db, config);
   const notifier = new Notifier();
+  const search = new Search(storage, log);
   const time = new TimeMachine(storage, config.schemaVersion);
   const shares = new Shares(config.dataDir);
   const scheme = /^(localhost|127\.0\.0\.1)(:|$)/.test(config.publicHost) ? 'http' : 'https';
@@ -359,6 +361,12 @@ export function createServer(config: Config, log: (line: string) => void = () =>
     }
 
     if (await screenshare(req, res, path, user)) return;
+
+    if (path.startsWith('/search/v1/')) {
+      user();
+      const reply = await search.handle(method, path, req.headers['if-none-match'], () => readJson(req));
+      if (reply) return send(res, reply.status, reply.body);
+    }
 
     // Telemetry: accepted so clients stop retrying, and thrown away.
     if (method === 'POST' && /^\/(sync\/reports\/v1|analytics\/)/.test(path)) {

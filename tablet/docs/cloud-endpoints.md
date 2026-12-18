@@ -85,6 +85,26 @@ Environment override: `RM_USER_AUTH_BASEPATH`.
 - xochitl writes a page 10 s or more after the pen lifts; `sceneController.requestDeferredCompleted()` writes it
   at once.
 
+## Search
+
+Read from xochitl (`libs/search`, partly decompiled by address); **not yet seen on a tablet**. The index is
+local (SQLite FTS5, `rm-search-index.db`); queries never leave the tablet.
+
+- Only with the token scope `hws` (`FeatureToggles`), and the QML also wants a subscription.
+- `GET /search/v1/settings` answers `{"searchEnabled": bool, "language"?}`. The same body is sent to change it
+  (method number 5 in its program; which verb that is, is not confirmed).
+- `GET /search/v1/delta` with `If-None-Match: <generation>` and `rm-expect-version: 2`. 304 = up to date, else
+  `{"version": 2, "generation", "latest": bool, "changed": [{"generation", "entryId", "pageId"?, "deleted"}]}`.
+  Ids must be 36 characters. One bad entry rejects the whole delta.
+- For each change not deleted, `GET /search/v1/<entryId>[/<pageId>]`:
+  - document or folder: `{"type": "DocumentType" | "CollectionType", "metadata": {"title", "tags": [{"name", "pageId"?}]}}`
+  - page: `{"digital": [{"id", "content"}], "handwritten"?, "authorMap"?}`. Only the first `digital` entry is
+    read. A key that is present must not be empty, and a page needs words.
+- Handwriting, if it is ever offered: `"handwritten": {"content", "mainStrokes": {"resolution": "WORD",
+  "strokes": [[range, ...], ...]}}`, where each range names strokes of the page. The range format is
+  not worked out.
+- `POST /search/v1/error`: error reports.
+
 ## The seams (where to cut)
 
 1. **D-Bus seam, the cleanest.** xochitl never talks to the sync API itself. It calls the `rm-sync` daemon over

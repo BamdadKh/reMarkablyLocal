@@ -56,3 +56,20 @@ export function page(strokes: TestStroke[], { hiddenLayer = false } = {}) {
   });
   return Buffer.concat([header, ...blocks]);
 }
+
+/** A typed run: its first character's id, what it follows, and its text (or how much of it was deleted). */
+export interface TestRun { at: number; after?: number; before?: number; text?: string; deleted?: number }
+
+/** A page holding only typed text: the root text block, as the desktop app writes it. */
+export function textPage(runs: TestRun[]) {
+  const header = Buffer.from('reMarkable .lines file, version=6'.padEnd(43, ' '), 'latin1');
+  const ref = (n?: number): [number, number] => (n === undefined ? [0, 0] : [1, n]);
+  const items = runs.map((r) => sub(0, id(2, [1, r.at]), id(3, ref(r.after)), id(4, ref(r.before)),
+    u32(5, r.deleted ?? 0),
+    ...(r.text === undefined ? [] : [sub(6, varuint(Buffer.byteLength(r.text)), Buffer.from([1]), Buffer.from(r.text))])));
+  const pos = Buffer.alloc(16);
+  const text = block(0x07, 1, id(1, [0, 0]),
+    sub(2, sub(1, sub(1, varuint(items.length), ...items)), sub(2, sub(1, varuint(0)))),
+    sub(3, pos), f32(4, 936));
+  return Buffer.concat([header, text]);
+}

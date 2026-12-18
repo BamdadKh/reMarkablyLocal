@@ -46,7 +46,8 @@ a web site for your library. It needs **Node.js 24 or newer** and installs no pa
 | Send by email, share as a link ([setup](server/README.md#sharing-from-the-tablet)) | new, not yet tried from a tablet |
 | Screen share to the desktop app ([details](server/README.md#screen-share)) | new, not yet tried; needs both on one network, or a relay of your own |
 | Browse, import from and export to a folder on the server ([setup](server/README.md)) | new, not yet tried from a tablet; off until you list a folder |
-| Search | not yet |
+| Search by names, tags and typed text | new, not yet tried from a tablet; handwriting is [only planned](server/docs/handwriting-search.md) |
+| Backups of the server's data ([setup](server/README.md#backups)) | new; off until you name a destination |
 
 ### Start it
 

@@ -319,3 +319,83 @@ export function sceneSvg(scene: Scene): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(left)} 0 ${scene.width} ${height}" ` +
     `width="${scene.width}" height="${height}">${highlights}${scene.strokes.map(strokeSvg).join('')}</svg>`;
 }
+
+// ---- typed text (for the search index) ----
+
+const TEXT_LIMIT = 200_000; // characters of one page, deleted ones included
+
+interface Char { key: string; left: string; right: string; ch: string }
+
+/** Orders the characters: each comes after its left neighbour and before its right one, ties by id. */
+function orderChars(chars: Char[]): Char[] {
+  const byKey = new Map(chars.map((c) => [c.key, c]));
+  const before = new Map(chars.map((c) => [c.key, 0])); // how many must still come first
+  const next = new Map<string, string[]>();
+  const link = (a: string, b: string) => {
+    if (!byKey.has(a) || !byKey.has(b)) return;
+    next.set(a, [...(next.get(a) ?? []), b]);
+    before.set(b, before.get(b)! + 1);
+  };
+  for (const c of chars) { link(c.left, c.key); link(c.key, c.right); }
+  const id = (key: string) => key.split(':').map(Number);
+  const byId = (x: string, y: string) => id(x)[0] - id(y)[0] || id(x)[1] - id(y)[1];
+  const out: Char[] = [];
+  for (let ready = [...before].filter(([, n]) => !n).map(([k]) => k); ready.length;) {
+    const following: string[] = [];
+    for (const key of ready.sort(byId)) {
+      out.push(byKey.get(key)!);
+      for (const after of next.get(key) ?? []) {
+        before.set(after, before.get(after)! - 1);
+        if (!before.get(after)) following.push(after);
+      }
+    }
+    ready = following;
+  }
+  return out;
+}
+
+/** What was typed on a version 6 page (its root text block), without what was deleted again. */
+export function typedText(data: Buffer): string {
+  if (!data.subarray(0, HEADER).toString('latin1').includes('version=6')) return '';
+  const chars: Char[] = [];
+  for (let pos = HEADER; pos + 8 <= data.length;) {
+    const start = pos + 8;
+    const end = start + data.readUInt32LE(pos);
+    if (end > data.length) break;
+    if (data[pos + 7] === 0x07) {
+      const b = new Reader(data, start, end);
+      b.id(1);
+      b.begin(2); b.begin(1); b.begin(1);
+      const items = b.varuint();
+      for (let i = 0; i < items && b.ok && chars.length < TEXT_LIMIT; i++) {
+        b.begin(0);
+        const [author, first] = b.id(2).split(':').map(Number);
+        const left = b.id(3);
+        const right = b.id(4);
+        const deleted = b.int32(5);
+        let text = '';
+        if (b.peek(6, Kind.Length4)) {
+          b.begin(6);
+          const length = b.varuint();
+          b.u8();
+          text = data.toString('utf8', b.pos, Math.min(b.pos + length, b.end));
+          b.close();
+        }
+        b.close();
+        if (!b.ok) break;
+        // one id per character; a deleted stretch and a format mark keep their ids but show nothing
+        const count = Math.min(text.length || Math.max(1, deleted), TEXT_LIMIT - chars.length);
+        for (let n = 0; n < count; n++) {
+          chars.push({
+            key: `${author}:${first + n}`,
+            left: n ? `${author}:${first + n - 1}` : left,
+            right: n < count - 1 ? `${author}:${first + n + 1}` : right,
+            ch: deleted ? '' : text[n] ?? '',
+          });
+        }
+      }
+    }
+    pos = end;
+  }
+  return orderChars(chars).map((c) => c.ch).join('');
+}
