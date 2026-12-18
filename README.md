@@ -95,7 +95,7 @@ Run `node src/main.ts` with no command for the full usage. The time machine comm
 
 The server also serves a web site, written from scratch in [site/](site/): your library (recent documents,
 folders, favourites, trash, notebooks drawn from their handwriting, PDFs and EPUBs) and a page for devices,
-where you can make pairing codes, approve a tablet and unpair devices. You can also import PDF and EPUB files,
+where you can make pairing codes, approve a tablet and unpair devices. You can also make folders, import PDF and EPUB files,
 move, rename, move to the trash and restore; your devices pick the change up like one made on another device
 ([details](server/README.md#changing-files-on-the-web-site)).
 

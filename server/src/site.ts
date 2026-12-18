@@ -1,5 +1,5 @@
 // The web site, for the owner only, behind a password set on the server machine (node src/main.ts password):
-// the library (browse folders, read notebooks and PDFs; import, rename, move, trash) and pairing (codes, approving tablets, unpairing).
+// the library (browse folders, read notebooks and PDFs; new folders, import, rename, move, trash) and pairing (codes, approving tablets, unpairing).
 // The pages are in the top-level site/ folder; it is our own page, laid out like reMarkable's web app and account pages.
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -188,6 +188,12 @@ export function createSite(auth: Auth, web: WebLogin, library: Library, files: F
     if (action === 'code') {
       log('desktop pairing code made on the web site');
       return reply(res, 200, { code: auth.newCode(), expiresIn: 600 }), true;
+    }
+    if (action === 'folders') {
+      if (typeof body.parent !== 'string') throw new HttpError(400, 'parent is required');
+      const { id } = change(() => files.createFolder(body.name, body.parent as string));
+      log(`new folder ${id} on the web site`);
+      return reply(res, 200, { id }), true;
     }
     const edit = new RegExp(`^documents/(${ID})/(rename|move|trash|restore)$`).exec(action);
     if (edit) {

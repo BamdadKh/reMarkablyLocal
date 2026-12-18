@@ -228,6 +228,27 @@ for (const schema of [3, 4]) describe(`changing files on the web site (index sch
     assert.ok(fs.readFileSync(path.join(out, `${id}.pdf`)).equals(pdf));
   });
 
+  test('a new folder: the files the desktop app makes, and nothing else changes', async () => {
+    const before = snapshot();
+    const { id }: any = await (await post('folders', { name: ' Essays ', parent: 'school' })).json();
+    assert.deepEqual(changedFiles(before), [`${id}: ${id}.content`, `${id}: ${id}.metadata`]);
+    checkTree();
+    const added = metadata(id);
+    assert.deepEqual([added.visibleName, added.parent, added.type, added.deleted], ['Essays', 'school', 'CollectionType', false]);
+    const { items }: any = await (await fetch(`${base}/site/api/library`, { headers: { Cookie: cookie } })).json();
+    assert.equal(items.find((i: any) => i.id === id).kind, 'folder');
+    assert.equal((await post('documents/other/move', { parent: id })).status, 200, 'things can go into it');
+
+    const generation = storage.root()!.generation;
+    assert.equal((await post('folders', { name: '  ', parent: '' })).status, 400);
+    assert.equal((await post('folders', { name: 'x' })).status, 400);
+    assert.equal((await post('folders', { name: 'x', parent: 'note' })).status, 409);
+    assert.equal((await post('folders', { name: 'x', parent: 'trash' })).status, 409);
+    assert.equal((await post('folders', { name: 'x', parent: '' }, { Cookie: '' })).status, 401);
+    assert.equal(storage.root()!.generation, generation);
+    await post('documents/other/move', { parent: '' });
+  });
+
   test('imports that are not a PDF or EPUB, or go nowhere sensible, are refused', async () => {
     const generation = storage.root()!.generation;
     assert.equal((await upload('x', Buffer.from('hello'))).status, 415);
