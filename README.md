@@ -182,6 +182,17 @@ Run each step from the repository root.
 The `build/` folder contains files extracted from reMarkable's app: keep it to yourself and don't share it.
 After you pull new changes, steps 2 to 4 are usually enough; run step 1 again when the official app changes.
 
+### Keep it updated
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/update-app.ps1 -Install
+```
+
+At sign-in and every hour this pulls `main`, and when the app's source has changed it rebuilds and replaces
+`dist/reMarkablyLocal.exe` (waiting while the app is open). It leaves a checkout with local changes alone.
+It needs the build above on that computer, and anyone who can push to the repository you cloned can run code
+on it. The log is `build/update.log`.
+
 ### Log in
 
 - **reMarkable's cloud** (the default): on first start, log in with a one-time code from
