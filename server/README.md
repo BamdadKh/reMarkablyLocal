@@ -210,5 +210,5 @@ the tablet unpairing itself.
 - Starting the server and tunnel at boot on Linux or macOS.
 - The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is
   missing (the tablet did not need it).
-- Screen share, email, integrations, search in handwriting. Requests for them are logged
+- Screen share, email, integrations, search in handwriting ([plan](docs/handwriting-search.md)). Requests for them are logged
   as `not implemented`.
