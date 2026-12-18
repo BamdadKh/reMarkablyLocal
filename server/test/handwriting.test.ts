@@ -70,7 +70,9 @@ test('the tablet gets text blocks with word boxes in millimetres', async () => {
   assert.equal(block.words[2]['bounding-box'].x, 9.525);
 });
 
-test('strokes are grouped into lines', () => {
-  const stroke = (top: number) => ({ x: [0, 10], y: [top, top + 20] });
-  assert.equal(lineBoxes([stroke(100), stroke(0), stroke(5)]).length, 2);
+test('lines that overlap in height stay apart and in order', () => {
+  const stroke = (top: number, bottom: number) => ({ x: [0, 10], y: [top, bottom] });
+  // a dot high up, then two lines whose tall letters reach into each other
+  const lines = lineBoxes([stroke(2, 3), stroke(0, 30), stroke(5, 35), stroke(22, 60), stroke(30, 62)], 2);
+  assert.deepEqual(lines.map((l) => [l.top, l.bottom]), [[0, 35], [22, 62]]);
 });
