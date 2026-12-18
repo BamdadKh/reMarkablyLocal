@@ -35,7 +35,7 @@ export function loadConfig(dataDir = defaultDataDir()): Config {
     maxBodyBytes: 200 * 1024 * 1024,
     handwriting: 'off' as const,
     claudePath: 'claude',
-    handwritingModel: 'haiku',
+    handwritingModel: 'sonnet',
     account: { id: 'local|owner', email: 'owner@localhost', name: 'Owner' },
   };
   const file = path.join(dataDir, 'config.json');

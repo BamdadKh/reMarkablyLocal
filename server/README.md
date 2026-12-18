@@ -91,7 +91,7 @@ still only grows.
 ```json
 "handwriting": "claude",
 "claudePath": "claude",
-"handwritingModel": "haiku"
+"handwritingModel": "sonnet"
 ```
 
 The server draws the strokes into a picture and has Claude read it, with no tools and nothing saved. **The
