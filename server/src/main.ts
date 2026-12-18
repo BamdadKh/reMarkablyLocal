@@ -1,6 +1,8 @@
 // Command line. Pairing and administration happen only here, on the server machine.
+import path from 'node:path';
 import { Auth, WebLogin } from './auth.ts';
-import { loadConfig, saveSetting } from './config.ts';
+import { backup, backups, recover } from './backup.ts';
+import { defaultDataDir, loadConfig, saveSetting } from './config.ts';
 import { isAddress, sendMail } from './mail.ts';
 import { Shares } from './share.ts';
 import { createServer } from './server.ts';
@@ -16,6 +18,11 @@ const usage = `usage: node src/main.ts <command>
   revoke <device id>         unpair a device
   password                   set the password of the web site (signs out every browser)
   import <folder> [--force]  fill the server from a library folder (xochitl format)
+
+Backups of the data folder (config.json: "backup": { "to": "<folder>" })
+  backup                     make one now; the server may be running
+  backups                    list them
+  recover <backup> [folder]  copy one into an empty data folder (default: the usual one)
 
 Sharing from the tablet
   mail                       set the mail account that "send by email" uses, and test it
@@ -48,6 +55,21 @@ const force = flag('--force');
 const copy = flag('--copy');
 const all = flag('--all');
 const [command, argument, second, third] = args;
+
+// Before anything that would create a data folder: recovering needs an empty one.
+if (command === 'recover') {
+  if (!argument) { console.error(usage); process.exit(1); }
+  const target = path.resolve(second ?? defaultDataDir());
+  try {
+    const found = recover(path.resolve(argument), target);
+    console.log(`recovered into ${target}: all ${found.states} states and their ${found.files} files read back`);
+    process.exit(0);
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+}
+
 const config = loadConfig();
 /** Reads a line, showing it unless it is secret. Works from a pipe too (one line per question). */
 let typedAhead = '';
@@ -92,6 +114,15 @@ if (command === 'serve') {
   const { server } = createServer(config, log);
   server.listen(config.port, config.listen, () =>
     log(`listening on http://${config.listen}:${config.port} as ${config.publicHost}, data in ${config.dataDir}`));
+} else if (command === 'backup') {
+  await backup(config.dataDir, config.backup, log).catch((error: Error) => {
+    log(`backup failed: ${error.message}`);
+    process.exitCode = 1;
+  });
+} else if (command === 'backups') {
+  const names = config.backup?.to ? backups(config.backup.to) : [];
+  if (!names.length) console.log('no backups');
+  for (const name of names) console.log(path.join(config.backup!.to, name));
 } else {
   const storage = new Storage(config.dataDir);
   const auth = new Auth(storage.db, config);

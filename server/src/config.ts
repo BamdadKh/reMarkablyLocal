@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { BackupSettings } from './backup.ts';
 import type { Smtp } from './mail.ts';
 
 import type { IceServer } from './screenshare.ts';
@@ -28,6 +29,8 @@ export interface Config {
   account: { id: string; email: string; name: string };
   /** STUN or TURN servers offered to screen share. None: it works on one network only. */
   iceServers: IceServer[];
+  /** Where the data folder is backed up to. Unset: no backups. */
+  backup?: BackupSettings;
 }
 
 export const defaultDataDir = () => process.env.RML_DATA ?? path.join(os.homedir(), 'reMarkablyLocal-server');

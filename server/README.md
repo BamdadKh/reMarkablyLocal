@@ -19,7 +19,7 @@ Run like this, the server and the tunnel stop with the terminal. To have them st
 [Keep it running](#keep-it-running-windows).
 
 The first run creates `~/reMarkablyLocal-server/` (change with `RML_DATA`) holding `config.json`, the
-signing secret, the database and every file. **Back that folder up, and never commit it.**
+signing secret, the database and every file. **[Back that folder up](#backups), and never commit it.**
 
 In `config.json` set `publicHost` to the name your devices will use.
 
@@ -81,6 +81,46 @@ The current state is stored as received. A little after a change, the version it
 difference to the newer one (zstd), and read back to check it before the full copy is removed. In the tests,
 61 versions of a 200 KB page next to a 500 KB PDF take under 1.4 MB instead of over 12 MB. The data folder
 still only grows.
+
+## Backups
+
+The server can copy its data folder somewhere else while it runs. There is no destination until you choose
+one in `config.json`, so **nothing is backed up until you do**:
+
+```json
+"backup": { "to": "E:/reMarkablyLocal-backups", "keep": 7 }
+```
+
+Choose another disk or another machine. **A backup holds every secret the server has** (the signing secret,
+update keys, mail password) and all your notes, unencrypted, so only you should be able to read the folder.
+On Windows, a new folder on a second drive can usually be read by every account on the computer. A folder
+that looks public or synced (OneDrive, Dropbox, …) is refused unless you add `"allowSynced": true`.
+
+| `node src/main.ts …` | What |
+|---|---|
+| `backup` | make one now |
+| `backups` | list them |
+| `recover <backup> [folder]` | copy one into an empty data folder, and check all of it |
+
+Each backup is a `backup-<time>` folder that is a whole data folder. A file unchanged since the one before is
+a hard link to it (where the disk allows: NTFS does, FAT does not), so keeping several costs little. It also
+means they share that file: damage to it on the backup disk is in all of them. The newest state is read back
+before a backup counts, and only then are the oldest removed.
+
+On Windows, `windows-service.ps1` adds the task `reMarkablyLocal backup`, daily at 03:30 (`-BackupAt`),
+logging to `logs/backup.log`. Look there now and then: a failed backup only shows there and as the task's
+last result. For a destination on another machine (`//nas/backups/remarkably`) run the script with
+`-BackupToShare`, each time you run it.
+
+### Getting the library back
+
+Stop the server (on Windows, run the script with `-Uninstall`), move the damaged data folder aside, and run:
+
+```powershell
+node src/main.ts recover E:/reMarkablyLocal-backups/backup-<time>
+```
+
+Then start the server again (run the script again). Anything synced after that backup is not in it.
 
 ## Handwriting conversion
 

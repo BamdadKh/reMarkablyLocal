@@ -40,6 +40,29 @@ export function buildIndex(entries: IndexEntry[], schema: number, id: string) {
   return { data: Buffer.from(text), hash: indexHash(sorted) };
 }
 
+/**
+ * The lock on rearranging a data folder's files, held while packing and while backing up. Null if another
+ * process has it. Call touch() during long work: a lock left alone for ten minutes counts as abandoned.
+ */
+export function lockData(dataDir: string) {
+  const lock = path.join(dataDir, 'compact.lock');
+  // left behind by a process that was stopped while holding it?
+  if (fs.existsSync(lock)) {
+    let running = true;
+    try { process.kill(Number(fs.readFileSync(lock, 'utf8')), 0); } catch { running = false; }
+    if (!running || Date.now() - fs.statSync(lock).mtimeMs > 10 * 60_000) fs.rmSync(lock, { force: true });
+  }
+  try {
+    fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
+  } catch {
+    return null;
+  }
+  return {
+    touch: () => fs.utimesSync(lock, new Date(), new Date()),
+    release: () => fs.rmSync(lock, { force: true }),
+  };
+}
+
 export class Storage {
   readonly db: DatabaseSync;
   readonly blobs: Blobs;
@@ -172,18 +195,8 @@ export class Storage {
   }
 
   private async runCompact() {
-    const lock = path.join(this.dataDir, 'compact.lock');
-    // left behind by a process that was stopped while packing?
-    if (fs.existsSync(lock)) {
-      let running = true;
-      try { process.kill(Number(fs.readFileSync(lock, 'utf8')), 0); } catch { running = false; }
-      if (!running || Date.now() - fs.statSync(lock).mtimeMs > 10 * 60_000) fs.rmSync(lock, { force: true });
-    }
-    try {
-      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
-    } catch {
-      return 0; // another process is at it
-    }
+    const lock = lockData(this.dataDir);
+    if (!lock) return 0; // another process is at it
     try {
       const done = Number(this.db.prepare("SELECT value FROM state WHERE key = 'compacted'").get()?.value ?? 0);
       const roots = this.db.prepare(`SELECT generation, hash FROM roots WHERE generation >=
@@ -209,14 +222,14 @@ export class Storage {
           if (hash === base || live.has(hash)) continue;
           this.packOne(hash, base);
           await pause(); // keep serving requests
-          fs.utimesSync(lock, new Date(), new Date());
+          lock.touch();
         }
         this.db.prepare(`INSERT INTO state (key, value) VALUES ('compacted', ?)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(roots[i].generation);
       }
       return Math.max(0, roots.length - 1);
     } finally {
-      fs.rmSync(lock, { force: true });
+      lock.release();
     }
   }
 
