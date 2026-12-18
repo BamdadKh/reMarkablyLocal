@@ -265,7 +265,7 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       const started = Date.now();
       let text;
       try {
-        text = await recognize(draw(request.strokes), request);
+        text = await recognize(draw(request.strokes, request.dpi), request);
       } catch (error) {
         log(`handwriting conversion failed: ${(error as Error).message}`);
         throw new HttpError(502, 'conversion failed');
