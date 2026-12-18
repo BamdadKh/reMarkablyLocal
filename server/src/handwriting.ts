@@ -97,6 +97,59 @@ export function draw(strokes: Stroke[], dpi = DPI) {
   ]);
 }
 
+interface Box { left: number; top: number; right: number; bottom: number }
+
+const around = (a: Box, b: Box): Box => ({
+  left: Math.min(a.left, b.left), top: Math.min(a.top, b.top),
+  right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom),
+});
+
+/** The written lines, top to bottom: strokes that overlap in height belong to the same one. */
+export function lineBoxes(strokes: Stroke[]) {
+  const boxes = strokes.map(({ x, y }) => x.map((v, i) => ({ left: v, right: v, top: y[i], bottom: y[i] })).reduce(around));
+  const lines: Box[] = [];
+  for (const box of boxes.sort((a, b) => a.top + a.bottom - b.top - b.bottom)) {
+    const last = lines.at(-1);
+    const overlap = last ? Math.min(last.bottom, box.bottom) - Math.max(last.top, box.top) : -1;
+    if (last && overlap >= 0.3 * Math.min(last.bottom - last.top, box.bottom - box.top))
+      lines[lines.length - 1] = around(last, box);
+    else lines.push(box);
+  }
+  return lines;
+}
+
+/**
+ * The reply to the tablet, which asks for "Raw Content": blocks of text with a box in millimetres for the
+ * block and each word. Claude gives only the text, so the boxes come from where the strokes are.
+ */
+export function rawContent(text: string, { strokes, dpi }: Request) {
+  const rows = text.split('\n');
+  let lines = lineBoxes(strokes);
+  const all = lines.reduce(around);
+  if (lines.length !== rows.length) { // they disagree on the line count: share the height equally
+    const height = (all.bottom - all.top) / rows.length;
+    lines = rows.map((_, i) => ({ ...all, top: all.top + i * height, bottom: all.top + (i + 1) * height }));
+  }
+  const mm = (units: number) => Math.round(units / dpi * 25.4 * 1000) / 1000;
+  const box = (b: Box) => ({ x: mm(b.left), y: mm(b.top), width: mm(b.right - b.left), height: mm(b.bottom - b.top) });
+  const words = rows.flatMap((row, i) => {
+    const line = lines[i];
+    const each = (line.right - line.left) / Math.max(row.length, 1); // width of one character
+    const inRow = jiix(row, '').words.map((word, n, list) => {
+      if (!word.candidates) return word;
+      const before = list.slice(0, n).reduce((sum, w) => sum + w.label.length, 0);
+      return { ...word, 'bounding-box': box({ ...line, left: line.left + before * each, right: line.left + (before + word.label.length) * each }) };
+    });
+    return i + 1 < rows.length ? [...inRow, { label: '\n', 'reflow-label': '\n' }] : inRow;
+  });
+  return {
+    type: 'Raw Content',
+    elements: text ? [{ id: 'MainBlock/1', type: 'Text', label: text, 'bounding-box': box(all), words }] : [],
+    version: '3',
+    id: 'MainBlock',
+  };
+}
+
 /** The reply in MyScript's JIIX form, where spaces and line breaks are words of their own. */
 export function jiix(text: string, contentType: string) {
   return {

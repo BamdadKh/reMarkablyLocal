@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import zlib from 'node:zlib';
 import { loadConfig } from '../src/config.ts';
-import { draw, jiix } from '../src/handwriting.ts';
+import { draw, jiix, lineBoxes } from '../src/handwriting.ts';
 import { createServer } from '../src/server.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rml-hw-'));
@@ -56,4 +56,21 @@ test('no token or no strokes is refused', async () => {
   assert.equal((await post(request, 'nonsense')).status, 401);
   assert.equal((await post({ strokeGroups: [] })).status, 400);
   assert.equal((await post({ strokeGroups: [{ strokes: [{ x: [1], y: [] }] }] })).status, 400);
+});
+
+test('the tablet gets text blocks with word boxes in millimetres', async () => {
+  // as the tablet sends it: ten units to a page pixel, 2280 to the inch
+  const reply: any = await (await post({ contentType: 'Raw Content', xDPI: 2280,
+    strokeGroups: [{ strokes: [{ x: [0, 2280], y: [0, 570] }] }] })).json();
+  assert.equal(reply.type, 'Raw Content');
+  const [block] = reply.elements;
+  assert.equal(block.type, 'Text');
+  assert.deepEqual(block['bounding-box'], { x: 0, y: 0, width: 25.4, height: 6.35 });
+  assert.deepEqual(block.words.map((w: any) => w.label), ['hi', ' ', 'there']);
+  assert.equal(block.words[2]['bounding-box'].x, 9.525);
+});
+
+test('strokes are grouped into lines', () => {
+  const stroke = (top: number) => ({ x: [0, 10], y: [top, top + 20] });
+  assert.equal(lineBoxes([stroke(100), stroke(0), stroke(5)]).length, 2);
 });

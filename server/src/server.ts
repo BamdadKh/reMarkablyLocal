@@ -10,7 +10,7 @@ import { TimeMachine } from './timemachine.ts';
 import { HttpError, SMALL_BODY, readBody, readJson } from './http.ts';
 import { createSite } from './site.ts';
 import { Library } from './library.ts';
-import { claudeRecognizer, draw, jiix, parseRequest } from './handwriting.ts';
+import { claudeRecognizer, draw, jiix, parseRequest, rawContent } from './handwriting.ts';
 import type { Recognizer } from './handwriting.ts';
 
 const CRC32C_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
@@ -275,7 +275,8 @@ export function createServer(config: Config, log: (line: string) => void = () =>
       log(`converted ${request.strokes.length} strokes (${request.contentType}, ${request.lang}) ` +
         `for ${device} in ${Date.now() - started} ms`);
       if (/^text\/plain/.test(req.headers.accept ?? '')) return send(res, 200, text);
-      return send(res, 200, jiix(text, request.contentType), 'application/vnd.myscript.jiix');
+      const reply = request.contentType === 'Raw Content' ? rawContent(text, request) : jiix(text, request.contentType);
+      return send(res, 200, reply, 'application/vnd.myscript.jiix');
     }
 
     // Telemetry: accepted so clients stop retrying, and thrown away.
