@@ -10,6 +10,9 @@ import { Storage, isHash } from './storage.ts';
 import { TimeMachine } from './timemachine.ts';
 import { HttpError, SMALL_BODY, readBody, readJson } from './http.ts';
 import { createSite } from './site.ts';
+import { PdfPages } from './pdfrender.ts';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import { createScreenshare } from './screenshare.ts';
 import { createIntegrations } from './integrations.ts';
 import { Library } from './library.ts';
@@ -85,7 +88,11 @@ export function createServer(config: Config, log: (line: string) => void = () =>
     notifier.syncComplete('web');
     pack();
   };
-  const site = createSite(auth, web, new Library(storage), new FileManager(storage, config.schemaVersion), changed,
+  const library = new Library(storage, {
+    assets: fileURLToPath(new URL('../../site/vendor/', import.meta.url)),
+    pdfs: new PdfPages(path.join(config.dataDir, 'page-cache')),
+  });
+  const site = createSite(auth, web, library, new FileManager(storage, config.schemaVersion), changed,
     config.maxBodyBytes, clientOf, log);
 
   const screenshare = createScreenshare(notifier, config.iceServers, send, log);

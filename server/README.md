@@ -40,18 +40,30 @@ Run the tests with `npm test`.
 The server also serves a web site of its own, at `https://<publicHost>/` (or <http://localhost:8484/> on the
 server machine). Set its password first with `node src/main.ts password`. The site has:
 
-- the library: recent documents, folders, favourites and trash, and every page of a notebook drawn from its
-  handwriting. A PDF or EPUB opens in the browser, and its pages show only what was written on them,
+- the library: recent documents, folders, favourites and trash, and every page as it looks on the tablet:
+  template, PDF page, typed text, inserted pictures and handwriting. The PDF itself also opens in the browser,
 - changing files: new folders, import, move, rename, trash and restore (below),
 - devices and apps: a one-time code for a tablet or the desktop app, approving a tablet that shows a code
   (the link a tablet gives, `/pair?code=…`, opens this page), and unpairing.
 
 The page is in [../site/](../site/). It is our own code, laid out like reMarkable's account pages and web app.
-To use reMarkable's fonts, run `node site/setup.js` from the repository root after `node desktop-app/tools/setup.js`: it copies them from your installed app into
-`site/vendor/` (git-ignored). Without them it uses your system fonts.
+To use reMarkable's fonts and page templates, run `node site/setup.js` from the repository root after
+`node desktop-app/tools/setup.js`: it copies them from your installed app into `site/vendor/` (git-ignored).
+Run it on the server machine, or copy that folder there. Without them the site uses your system fonts and draws
+plain versions of the common templates.
+
+How pages are drawn:
+
+- Each page is one SVG picture, so the page's strict content policy stays as it is. Pictures, and the fonts
+  for any text, are inside it.
+- A PDF page is rasterized by the renderer built into Windows (`Windows.Data.Pdf`, called from
+  [src/pdfpage.ps1](src/pdfpage.ps1)); there is no PDF library to install or ship to the browser. Each page takes
+  about a second the first time and is then kept in `page-cache/` in the data folder, which is safe to delete.
+  On Linux or macOS these pages show the writing only.
+- An EPUB is shown from the PDF the tablet makes of it; one that has not been opened on a tablet has none.
 
 Sign-ins are limited to 5 failures per address in ten minutes, the session cookie lasts 7 days, and a new
-password signs out every browser. Typed text and pictures in notes are not drawn yet.
+password signs out every browser.
 
 ### Changing files on the web site
 
@@ -349,7 +361,7 @@ the tablet unpairing itself.
 
 ## Not done yet
 
-- On the web site: typed text, pictures and templates on pages; PDF pages under the writing; deleting for good.
+- On the web site: deleting for good; PDF pages under the writing on a server that does not run Windows.
 - Types are not checked: Node strips them without checking.
 - Starting the server and tunnel at boot on Linux or macOS.
 - The replies to `check-files` and `missing` are inferred from the tablet's programs, and `/gentree/v1` is

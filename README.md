@@ -94,24 +94,26 @@ Run `node src/main.ts` with no command for the full usage. The time machine comm
 ### The web site
 
 The server also serves a web site, written from scratch in [site/](site/): your library (recent documents,
-folders, favourites, trash, notebooks drawn from their handwriting, PDFs and EPUBs) and a page for devices,
-where you can make pairing codes, approve a tablet and unpair devices. You can also make folders, import PDF and EPUB files,
-move, rename, move to the trash and restore; your devices pick the change up like one made on another device
-([details](server/README.md#changing-files-on-the-web-site)).
+folders, favourites, trash, and every page with its template or PDF page, typed text, pictures and
+handwriting) and a page for devices, where you can make pairing codes, approve a tablet and unpair devices. You can
+also make folders, import PDF and EPUB files, move, rename, move to the trash and restore; your devices pick the
+change up like one made on another device ([details](server/README.md#changing-files-on-the-web-site)).
 
 1. Set its password: `node src/main.ts password`.
 2. Open <http://localhost:8484/> on the server machine, or `https://<publicHost>/` from anywhere once the
    tunnel is running.
 
-Optionally, to show the site in reMarkable's own fonts, first build the desktop app's resources (step 1 of
+Optionally, to use reMarkable's own fonts and page templates, first build the desktop app's resources (step 1 of
 [the desktop app](#desktop-app-windows)), then run from the repository root:
 
 ```powershell
 node site/setup.js
 ```
 
-It copies the fonts from your installed app into `site/vendor/`, which is git-ignored. Without them the site
-uses your system fonts. Restart the server after changing anything in `site/`.
+It copies both from your installed app into `site/vendor/`, which is git-ignored. Without them the site uses
+your system fonts and draws plain lines, grids, dots and checklists of its own; planners and other templates
+stay blank. The PDF under your writing is drawn by the renderer built into Windows, so on a server running
+anything else those pages show the writing only. Restart the server after changing anything in `site/`.
 
 ### Reach it from outside (Cloudflare Tunnel)
 

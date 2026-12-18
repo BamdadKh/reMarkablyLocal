@@ -257,7 +257,12 @@ export class Storage {
         .map((ext) => id + ext).filter((n) => fs.existsSync(path.join(source, n)));
       const pages = path.join(source, id);
       if (fs.existsSync(pages))
-        for (const p of fs.readdirSync(pages, { withFileTypes: true })) if (p.isFile()) names.push(`${id}/${p.name}`);
+        for (const p of fs.readdirSync(pages, { withFileTypes: true })) {
+          if (p.isFile()) names.push(`${id}/${p.name}`);
+          else if (p.isDirectory()) // the pictures inserted on a page
+            for (const f of fs.readdirSync(path.join(pages, p.name), { withFileTypes: true }))
+              if (f.isFile()) names.push(`${id}/${p.name}/${f.name}`);
+        }
       const files = names.map((n) => {
         const data = fs.readFileSync(path.join(source, n));
         const hash = sha256(data);

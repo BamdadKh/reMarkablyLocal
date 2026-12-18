@@ -130,7 +130,7 @@ export function createSite(auth: Auth, web: WebLogin, library: Library, files: F
       if (page) {
         let data: string | Buffer | null;
         try {
-          data = page[3] === 'svg' ? library.pageSvg(page[1], page[2]) : library.thumbnail(page[1], page[2]);
+          data = page[3] === 'svg' ? await library.pageSvg(page[1], page[2]) : library.thumbnail(page[1], page[2]);
         } catch (error) { throw missing(error); }
         if (!data) throw new HttpError(404, 'no thumbnail');
         return reply(res, 200, data, page[3] === 'svg' ? 'image/svg+xml' : 'image/png', { 'Cache-Control': 'private, max-age=60' }), true;
