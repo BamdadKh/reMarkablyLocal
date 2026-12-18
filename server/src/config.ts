@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Smtp } from './mail.ts';
 
+import type { IceServer } from './screenshare.ts';
+
 export interface Config {
   dataDir: string;
   port: number;
@@ -24,6 +26,8 @@ export interface Config {
   /** Your mail account, for sharing by email. Set it with "node src/main.ts mail". */
   smtp?: Smtp;
   account: { id: string; email: string; name: string };
+  /** STUN or TURN servers offered to screen share. None: it works on one network only. */
+  iceServers: IceServer[];
 }
 
 export const defaultDataDir = () => process.env.RML_DATA ?? path.join(os.homedir(), 'reMarkablyLocal-server');
@@ -40,6 +44,7 @@ export function loadConfig(dataDir = defaultDataDir()): Config {
     claudePath: 'claude',
     handwritingModel: 'sonnet',
     account: { id: 'local|owner', email: 'owner@localhost', name: 'Owner' },
+    iceServers: [],
   };
   const file = path.join(dataDir, 'config.json');
   if (!fs.existsSync(file)) {

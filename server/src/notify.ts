@@ -71,15 +71,27 @@ export class Notifier {
 
   /** Tells every other device that the library changed. */
   syncComplete(sourceDeviceID: string) {
+    this.publish({ event: 'SyncComplete', sourceDeviceID }, { except: sourceDeviceID });
+  }
+
+  /** Sends one message to the devices in `only`, or to all but `except`; says how many connections got it. */
+  publish(attributes: Record<string, string>, { only, except, data }:
+    { only?: string[]; except?: string; data?: string } = {}) {
     const id = crypto.randomUUID();
     const text = Buffer.from(JSON.stringify({
       message: {
-        attributes: { event: 'SyncComplete', sourceDeviceID },
+        attributes, ...(data !== undefined && { data }),
         messageId: id, message_id: id, publishTime: new Date().toISOString(),
       },
       subscription: 'local',
     }));
-    for (const [socket, device] of this.clients) if (device !== sourceDeviceID) socket.write(frame(0x1, text));
+    let sent = 0;
+    for (const [socket, device] of this.clients) {
+      if (only ? !only.includes(device) : device === except) continue;
+      socket.write(frame(0x1, text));
+      sent++;
+    }
+    return sent;
   }
 
   close() {
