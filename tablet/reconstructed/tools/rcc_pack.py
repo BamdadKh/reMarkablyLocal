@@ -57,7 +57,9 @@ def build_tree(srcdir, prefix):
 
 def pack(srcdir, out, prefix='/'):
     root = build_tree(srcdir, prefix)
-    mtime = int(time.time() * 1000)  # new timestamp => Qt will not reuse AOT/disk caches for these files
+    # a new timestamp => Qt will not reuse AOT/disk caches for these files. SOURCE_DATE_EPOCH makes the same
+    # source give the same file, so an automatic update does not take a rebuild for a change.
+    mtime = int(os.environ.get('SOURCE_DATE_EPOCH') or time.time()) * 1000
     names, name_off = bytearray(), {}
     data = bytearray()
 

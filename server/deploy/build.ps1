@@ -78,6 +78,8 @@ sys.exit(subprocess.call([sys.executable, '-m', 'ziglang', 'cc', '-target', 'aar
             [IO.File]::WriteAllText($lf, ([IO.File]::ReadAllText($patch.FullName) -replace "`r", ''))
             Invoke-Logged 'C:\Program Files\Git\usr\bin\patch.exe' -s $target -i $lf
         }
+        # the time of the last change to the interface: the same source then gives the same file
+        $env:SOURCE_DATE_EPOCH = git -C $root -c "safe.directory=$($root -replace '\\', '/')" log -1 --format=%ct -- tablet/reconstructed
         Invoke-Logged $python -I (Join-Path $root 'tablet\reconstructed\tools\rcc_pack.py') $overrides (Join-Path $stage 'override.rcc')
         Invoke-Logged $python -m ziglang cc -target aarch64-linux-gnu.2.34 -shared -fPIC -O2 -o (Join-Path $stage 'qrc_override.so') (Join-Path $root 'tablet\reconstructed\preload\qrc_override.c') -ldl
         # zig may leave debug files beside the library
