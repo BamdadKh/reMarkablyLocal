@@ -27,6 +27,8 @@ const INTERFACE: [&str; 2] = ["qrc_override.so", "override.rcc"];
 
 const FIRST: Duration = Duration::from_secs(60);
 const EVERY: Duration = Duration::from_secs(10 * 60);
+// the tablet sleeps soon after it is put down, and timers stand still then: look at the clock often instead
+const TICK: Duration = Duration::from_secs(5);
 const IDLE: Duration = Duration::from_secs(10 * 60);
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -184,6 +186,8 @@ struct Updater {
     upstream: Arc<Upstream>,
     key: String,
     public: Vec<u8>,
+    /// Downloaded interface files (path, hash) that wait for the tablet to be left alone.
+    waiting: Vec<(String, String)>,
     /// Interface builds that did not stay up, not to be tried again.
     failed: HashSet<String>,
 }
@@ -197,6 +201,26 @@ impl Updater {
             Some(time) => SystemTime::now().duration_since(time).is_ok_and(|quiet| quiet >= IDLE),
             None => true,
         }
+    }
+
+    /// Swaps in the downloaded interface files, which restarts the interface. Needs no network, so it can be
+    /// done in the short moments the tablet wakes by itself.
+    fn change_interface(&mut self) -> std::io::Result<()> {
+        let waiting = std::mem::take(&mut self.waiting);
+        eprintln!("update: changing the interface");
+        for (path, _) in &waiting {
+            swap(&self.folder.join(path))?;
+        }
+        systemctl(&["restart", "xochitl"]);
+        if !interface_stays_up() {
+            eprintln!("update: the interface did not stay up; putting the old files back");
+            for (path, sha256) in waiting {
+                restore(&self.folder.join(path));
+                self.failed.insert(sha256);
+            }
+            systemctl(&["restart", "xochitl"]);
+        }
+        Ok(())
     }
 
     async fn check(&mut self) -> Result<(), String> {
@@ -230,22 +254,11 @@ impl Updater {
             changed.push(entry);
         }
 
-        let interface: Vec<&&Entry> = changed.iter().filter(|e| e.path != PROXY).collect();
-        if !interface.is_empty() && self.idle() {
-            eprintln!("update: changing the interface to build {}", manifest.version);
-            for entry in &interface {
-                swap(&self.folder.join(&entry.path)).map_err(text)?;
-            }
-            systemctl(&["restart", "xochitl"]);
-            if !interface_stays_up() {
-                eprintln!("update: the interface did not stay up; putting the old files back");
-                for entry in &interface {
-                    restore(&self.folder.join(&entry.path));
-                    self.failed.insert(entry.sha256.clone());
-                }
-                systemctl(&["restart", "xochitl"]);
-            }
+        self.waiting = changed.iter().filter(|e| e.path != PROXY).map(|e| (e.path.clone(), e.sha256.clone())).collect();
+        if !self.waiting.is_empty() {
+            eprintln!("update: build {} changes the interface once the tablet is left alone", manifest.version);
         }
+        fs::write(self.folder.join("update.version"), manifest.version.to_string()).map_err(text)?;
 
         if changed.iter().any(|e| e.path == PROXY) {
             let program = self.folder.join(PROXY);
@@ -256,13 +269,8 @@ impl Updater {
             }
             fs::write(self.folder.join("proxy/trial"), "0\n").map_err(text)?;
             swap(&program).map_err(text)?;
-            fs::write(self.folder.join("update.version"), manifest.version.to_string()).map_err(text)?;
             eprintln!("update: restarting as build {}", manifest.version);
             std::process::exit(0); // systemd starts the new one
-        }
-        // waiting for the tablet to be idle leaves the version as it was, so this is tried again
-        if interface.is_empty() || interface.iter().all(|e| !beside(&self.folder.join(&e.path), ".new").exists()) {
-            fs::write(self.folder.join("update.version"), manifest.version.to_string()).map_err(text)?;
         }
         Ok(())
     }
@@ -276,16 +284,25 @@ pub fn start(folder: PathBuf, library: Option<PathBuf>, upstream: Arc<Upstream>)
         eprintln!("update: off, there is no update.conf");
         return;
     };
-    let mut updater = Updater { key: key.to_string(), public, folder, library, upstream, failed: HashSet::new() };
+    let mut updater = Updater { key: key.to_string(), public, folder, library, upstream, failed: HashSet::new(), waiting: Vec::new() };
     watch_input();
     std::thread::spawn(move || {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
         std::thread::sleep(FIRST);
+        let mut checked = 0;
         loop {
-            if let Err(error) = runtime.block_on(updater.check()) {
-                eprintln!("update: {error}");
+            if now().saturating_sub(checked) >= EVERY.as_secs() {
+                checked = now();
+                if let Err(error) = runtime.block_on(updater.check()) {
+                    eprintln!("update: {error}");
+                }
             }
-            std::thread::sleep(EVERY);
+            if !updater.waiting.is_empty() && updater.idle() {
+                if let Err(error) = updater.change_interface() {
+                    eprintln!("update: {error}");
+                }
+            }
+            std::thread::sleep(TICK);
         }
     });
 }
