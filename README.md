@@ -13,7 +13,7 @@ Paper Pro, and a server of your own. The long-term aim is to run both without re
 | [desktop-app/](desktop-app/) | A rebuild of the desktop app 3.29.0 (Qt/C++): its original interface on top of our own backend |
 | [tablet/](tablet/) | Extract, modify, redeploy and flash the tablet software (OS 3.29.1) |
 | [site/](site/) | The server's web site: your library in the browser, and pairing devices |
-| [server/](server/) | Self-hosted sync and sign-in (TypeScript). Works with the desktop app; keeps every earlier version. A tablet has synced with it through the proxy, so far only until its next reboot |
+| [server/](server/) | Your own server (TypeScript): sync, sign-in, every earlier version, and some of reMarkable's online features. Works with the desktop app, and with a tablet through the proxy |
 | `tools/watch-updates.js` | Reports new reMarkable releases and what changed in the official app |
 
 ## How the parts fit together
@@ -36,6 +36,16 @@ want the desktop app on reMarkable's cloud, skip to [Desktop app](#desktop-app-w
 The server replaces reMarkable's sync and sign-in, keeps every earlier version of every document, and serves
 a web site for your library. It needs **Node.js 24 or newer** and installs no packages. Full details are in
 [server/README.md](server/README.md).
+
+### What it does for the tablet
+
+| Feature | State |
+|---|---|
+| Sync, pairing, version history | used with a real tablet |
+| Handwriting to text ([setup](server/README.md#handwriting-conversion)) | used with a real tablet; off until you turn it on |
+| Send by email, share as a link ([setup](server/README.md#sharing-from-the-tablet)) | new, not yet tried from a tablet |
+| Screen share to the desktop app ([details](server/README.md#screen-share)) | new, not yet tried; needs both on one network, or a relay of your own |
+| Search, integrations | not yet |
 
 ### Start it
 
@@ -71,6 +81,8 @@ Every other command is run on the server machine, from the `server/` folder:
 | `approve <code>` | Lets in a tablet that shows that code |
 | `devices` / `revoke <id>` | Lists paired devices / unpairs one |
 | `import <folder>` | Fills an empty server from a library folder, such as a tablet backup |
+| `mail` | Sets the mail account that "send by email" uses |
+| `shares` / `unshare <link>` | Lists pages shared as links / removes one |
 | `history`, `show`, `restore`, `export` | The time machine: see and bring back earlier versions |
 | `pack` / `stats` | Stores older versions compactly now / shows the space used |
 
