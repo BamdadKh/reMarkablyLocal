@@ -67,7 +67,7 @@ export function createServer(config: Config, log: (line: string) => void = () =>
   const shares = new Shares(config.dataDir);
   const scheme = /^(localhost|127\.0\.0\.1)(:|$)/.test(config.publicHost) ? 'http' : 'https';
   let sharing = 0;
-  const integrations = createIntegrations(config, log);
+  const integrations = createIntegrations(config, log, (message) => mail(message));
   const perClient = new FailureLimit(5);
   const everyone = new FailureLimit(50);
 
