@@ -66,14 +66,14 @@ $env:PATH = "$compiler;$qt;$(Split-Path (Read-Cache 'CMAKE_MAKE_PROGRAM'));$env:
 
 Write-Log "building $head"
 if ($built -and (git -C $root diff --name-only $built $head -- desktop-app/tools/setup.js)) {
-    node (Join-Path $root 'desktop-app\tools\setup.js') *>> $log
+    node (Join-Path $root 'desktop-app\tools\setup.js') 2>&1 | Add-Content -Encoding utf8 $log
 }
-& $cmake --build $build *>> $log
+& $cmake --build $build 2>&1 | Add-Content -Encoding utf8 $log
 if ($LASTEXITCODE) { Write-Log 'build failed (see above); keeping the current app'; return }
 New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item (Join-Path $build 'reMarkablyLocal.exe') $exe -Force
 if (-not $?) { Write-Log 'could not replace the app'; return }
-& (Join-Path $qt 'windeployqt.exe') --release --qmldir (Join-Path $root 'desktop-app\resources') --no-translations $exe *>> $log
+& (Join-Path $qt 'windeployqt.exe') --release --qmldir (Join-Path $root 'desktop-app\resources') --no-translations $exe 2>&1 | Add-Content -Encoding utf8 $log
 if ($LASTEXITCODE) { Write-Log 'windeployqt failed'; return }
 Set-Content $stamp $head
 Write-Log "app updated to $head"
